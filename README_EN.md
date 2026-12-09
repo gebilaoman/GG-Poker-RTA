@@ -58,11 +58,11 @@ If you are a developer searching for **GGPoker RTA integration**, **Texas Hold'e
 Traditional local poker RTA tools suffer from heavy solver dependencies, complex deployment, and large local databases. This project demonstrates a clean **cloud-first** architecture:
 
 ```mermaid
-flowchart LR
-    A["Table State / Screen Input\n(Game Scenario)"] --> B["GG Poker RTA Demo\n(Lightweight Open-Source Client)"]
-    B -- "HTTPS / JSON\nState Payload & Auth" --> C["PokerAI Online API\n(Cloud GTO Solver Engine)"]
+flowchart TD
+    A["Table State / Screen Input"] --> B["GG Poker RTA Demo Client"]
+    B -- "HTTPS / JSON Request" --> C["PokerAI Online API Engine"]
     C -- "Action / Mix / Sizing / EV" --> B
-    B --> D["Automated Action Dispatch\n(Fold / Call / Raise)"]
+    B --> D["Automated Action Dispatch (Fold / Call / Raise)"]
 ```
 
 - **Client (This Repository)**: Handles table state serialization, API authentication, remote calls, and automated decision dispatch demos.

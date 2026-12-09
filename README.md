@@ -58,11 +58,11 @@
 传统本地型 Poker RTA 工程通常存在部署复杂、硬件门槛高、策略库体积庞大等问题。本项目采用**端云分离**的极简架构：
 
 ```mermaid
-flowchart LR
-    A["牌局状态 / 画面输入\n(Table State / Screen)"] --> B["GG Poker RTA Demo\n(轻量级开源客户端)"]
-    B -- "HTTPS / JSON\n牌局状态与鉴权请求" --> C["PokerAI 在线 API\n(云端 GTO 求解与策略引擎)"]
-    C -- "推荐动作 / 频率分布 / Sizing" --> B
-    B --> D["自动化动作调度演示\n(Fold / Call / Raise)"]
+flowchart TD
+    A["牌局状态 / 画面输入"] --> B["GG Poker RTA Demo 开源客户端"]
+    B -- "HTTPS / JSON 请求" --> C["PokerAI 在线 API 云端引擎"]
+    C -- "推荐动作 / 频率 / Sizing" --> B
+    B --> D["自动化动作调度 (Fold / Call / Raise)"]
 ```
 
 - **客户端（本仓库）**：负责牌局状态标准化、API 鉴权与请求调用、决策结果解析及自动化流程展示。
