@@ -6,7 +6,8 @@
 
 [简体中文](./README.md) | English
 
-[![API](https://img.shields.io/badge/API-PokerAI%20Online-brightgreen)](#api-provider--access)
+[![API](https://img.shields.io/badge/API-PokerAI%20Online-brightgreen)](#source-code--api-access)
+[![Engine](https://img.shields.io/badge/Code-gg--poker--engine-blueviolet)](https://github.com/gebilaoman/gg-poker-engine)
 [![Automation](https://img.shields.io/badge/Mode-Full%20Automation-blue)](#key-features)
 [![Architecture](https://img.shields.io/badge/Architecture-Cloud%20API%20Only-orange)](#architecture-overview)
 
@@ -26,17 +27,18 @@
 
 If you are a developer searching for **GGPoker RTA integration**, **Texas Hold'em real-time assistant architecture**, or a **cloud GTO Poker Solver API**, this project provides a minimal, clean, and runnable reference implementation:
 
-- **Open-Source API Client**: A lightweight Real-Time Assistance (RTA) reference implementation built around **[PokerAI Dashboard](https://pokerai.bet/dashboard?lang=zh-Hans)**, focused on a clean client-cloud workflow.
+- **Open-Source API Client**: A lightweight Real-Time Assistance (RTA) reference architecture built around **[PokerAI Dashboard](https://pokerai.bet/dashboard?lang=zh-Hans)**, with the client & engine source code hosted at **[gg-poker-engine](https://github.com/gebilaoman/gg-poker-engine)**.
 - **Online API Driven**: All real-time GTO decisions and automated strategy outputs are powered by the cloud API (visit the dashboard to obtain your API key and endpoint docs).
 - **Zero Local Solving or Database Overhead**: No need to deploy local solvers, maintain preflop lookup databases, or build complex offline rule engines—every strategy decision is fetched online.
 - **Minimal & Easy to Run**: Focused purely on lightweight state formatting, API invocation, response parsing, and automation loop demonstration so developers can validate end-to-end automation without complex local setup.
 
 ---
 
-## API Provider & Access
+## Source Code & API Access
 
+- **Client / Engine Repository**: [https://github.com/gebilaoman/gg-poker-engine](https://github.com/gebilaoman/gg-poker-engine) (client UI, window discovery, and engine orchestration source code)
 - **API Dashboard**: [https://pokerai.bet/dashboard?lang=zh-Hans](https://pokerai.bet/dashboard?lang=zh-Hans)
-- **Quick Onboarding**: Sign in to the PokerAI dashboard to get your API key and endpoint details, then configure the demo client to start calling the real-time GTO decision API.
+- **Quick Onboarding**: Clone the client engine from [`gg-poker-engine`](https://github.com/gebilaoman/gg-poker-engine), sign in to the PokerAI dashboard to get your API key and endpoint details, and connect them to call the real-time GTO decision API.
 
 ---
 
@@ -49,7 +51,7 @@ If you are a developer searching for **GGPoker RTA integration**, **Texas Hold'e
 - **⚡ Clean & Developer-Friendly Codebase**
   Compared with heavyweight desktop clients, this project stays focused on the core integration pipeline with minimal dependencies—making it easy to read, test, and adapt into Python, TypeScript, Go, or custom automation workflows.
 - **🔓 Modular & Actively Maintained**
-  Structured cleanly for extensibility, with upcoming updates adding client wrappers, test cases, and automation demos. Issues and pull requests are welcome.
+  The implementation is maintained in **[gg-poker-engine](https://github.com/gebilaoman/gg-poker-engine)** with a clean modular layout for extensibility. Issues and pull requests are welcome.
 
 ---
 
@@ -59,13 +61,13 @@ Traditional local poker RTA tools suffer from heavy solver dependencies, complex
 
 ```mermaid
 flowchart TD
-    A["Table State / Screen Input"] --> B["GG Poker RTA Demo Client"]
+    A["Table State / Screen Input"] --> B["gg-poker-engine Client"]
     B -- "HTTPS / JSON Request" --> C["PokerAI Online API Engine"]
     C -- "Action / Mix / Sizing / EV" --> B
     B --> D["Automated Action Dispatch (Fold / Call / Raise)"]
 ```
 
-- **Client (This Repository)**: Handles table state serialization, API authentication, remote calls, and automated decision dispatch demos.
+- **Client ([gg-poker-engine](https://github.com/gebilaoman/gg-poker-engine))**: Handles window discovery, table state serialization, API authentication, remote calls, and automated decision dispatch.
 - **Cloud API**: Handles all GTO range lookups, postflop solving, and real-time strategy generation.
 
 ---
