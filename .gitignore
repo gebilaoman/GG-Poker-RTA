@@ -1,0 +1,17 @@
+# 内部资料，不提交
+资料/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 打包产物
+build/
+dist/
+
+# 工具与系统
+.codegraph/
+.idea/
+.DS_Store
