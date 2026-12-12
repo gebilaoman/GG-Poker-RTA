@@ -2,6 +2,11 @@
 
 界面线程只调用 start / submit / shutdown。
 引擎只通过 MessageQueue 向界面发送消息，不调用 Qt。
+
+- 启动：先加载 VMOS pad 映射，再预热 Worker。
+- 有窗口在捕获时，拒绝查找窗口。
+- 全部开始：先停止现有捕获，再按配置启动。
+- 退出：只取消截图任务，窗口配置保留。
 """
 
 from __future__ import annotations
@@ -9,31 +14,58 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from typing import Callable
+from typing import Optional
 
+from capture.capture_service import CaptureService
+from capture.models import WindowConfig, WindowInfo
+from capture.setting_service import SettingService
+from capture.window_config_builder import build_window_configs, reset_windows, update_all_auto_service
 from engine.bus import (
+    CheckPermissions,
     Command,
-    DiscoverWindows,
+    ConfigsChanged,
+    ConfigView,
+    FindWindows,
     Message,
     MessageQueue,
-    Mode,
-    RequestScreenPermission,
-    SessionState,
-    SessionStatus,
-    SetMode,
-    StartSession,
-    StopSession,
-    WindowsDiscovered,
+    ResetWindows,
+    StartAllCaptures,
+    StartCapture,
+    StopAllCaptures,
+    StopCapture,
+    UpdateAllAutoService,
+    WindowsFound,
+    WindowView,
+    WorkerStatus,
 )
 from infra.config import Config
-from screen import discovery
+from screen.proxy import screen_proxy
+from vmos.cloud_api import VmosCloudApiClient
+from vmos.pad_mapping import load_vmos_mapping
 
 logger = logging.getLogger(__name__)
 
 _STOP = object()
 
-DiscoverFn = Callable[[str], discovery.DiscoveryResult]
-RequestPermissionFn = Callable[[], bool]
+
+def window_view(info: WindowInfo) -> WindowView:
+    return WindowView(
+        title=info.title,
+        left=info.box["left"],
+        top=info.box["top"],
+        width=info.size["width"],
+        height=info.size["height"],
+        alias=info.alias or "",
+    )
+
+
+def config_view(config: WindowConfig) -> ConfigView:
+    return ConfigView(
+        trace_id=config.trace_id,
+        window=window_view(config.window_info),
+        is_auto_service=config.is_auto_service,
+        debug=config.debug,
+    )
 
 
 class Engine:
@@ -41,23 +73,27 @@ class Engine:
         self,
         config: Config,
         messages: MessageQueue,
-        discover: DiscoverFn = discovery.discover_windows,
-        request_permission: RequestPermissionFn = discovery.request_screen_capture_access,
+        screen=screen_proxy,
+        setting_service: Optional[SettingService] = None,
+        capture_service: Optional[CaptureService] = None,
+        load_pad_mapping=None,
     ) -> None:
         self._config = config
         self._messages = messages
-        self._discover = discover
-        self._request_permission = request_permission
+        self._screen = screen
+        self._settings = setting_service or SettingService()
+        self._capture = capture_service or CaptureService(
+            setting_service=self._settings,
+            screen=screen,
+            emit=self._emit,
+        )
+        self._load_pad_mapping = load_pad_mapping or self._load_pad_mapping_from_api
+        self._found_windows: list[WindowInfo] = []
 
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._commands: asyncio.Queue[object] | None = None
         self._ready = threading.Event()
-
-        self._status = SessionStatus.IDLE
-        self._mode = Mode(config.app.default_mode)
-        self._window_title: str | None = None
-        self._pad_code: str | None = None
 
     # ---------- 界面线程调用 ----------
 
@@ -72,7 +108,7 @@ class Engine:
     def submit(self, command: Command) -> None:
         self._post(command)
 
-    def shutdown(self, timeout: float = 5.0) -> None:
+    def shutdown(self, timeout: float = 8.0) -> None:
         if self._thread is None:
             return
         self._post(_STOP)
@@ -108,9 +144,12 @@ class Engine:
 
     async def _main(self) -> None:
         assert self._commands is not None
-        logger.info("引擎已启动，模式=%s", self._mode.value)
-        self._emit_session_state()
-        await self._handle(DiscoverWindows())
+        logger.info("引擎已启动，窗口配置文件：%s", self._settings.config_path)
+        self._emit_configs()
+        # 处理命令前先加载 VMOS pad 映射，再预热 Worker
+        mapping = await asyncio.to_thread(self._load_pad_mapping)
+        self._capture.set_vmos_mapping(mapping)
+        await self._warm_up_worker()
 
         while True:
             item = await self._commands.get()
@@ -121,80 +160,144 @@ class Engine:
             except Exception:
                 logger.exception("处理命令失败：%r", item)
 
-        if self._status is SessionStatus.RUNNING:
-            await self._handle(StopSession())
+        await self._cancel_all_captures()
+        logger.info("正在停止 Screen Worker")
+        await asyncio.to_thread(self._screen.shutdown)
+        self._emit_worker_status()
 
     async def _handle(self, command: Command) -> None:
-        if isinstance(command, DiscoverWindows):
-            await self._discover_windows()
-        elif isinstance(command, RequestScreenPermission):
-            granted = await asyncio.to_thread(self._request_permission)
-            logger.info("屏幕录制权限请求结果：%s（授权后要重启 App）", granted)
-        elif isinstance(command, StartSession):
-            self._start_session(command)
-        elif isinstance(command, StopSession):
-            self._stop_session()
-        elif isinstance(command, SetMode):
-            self._mode = command.mode
-            logger.info("模式切换为 %s", self._mode.value)
-            self._emit_session_state()
+        if isinstance(command, FindWindows):
+            await self._find_windows(command.target_title)
+        elif isinstance(command, ResetWindows):
+            self._reset_windows(command)
+        elif isinstance(command, StartAllCaptures):
+            await self._start_all_captures()
+        elif isinstance(command, StopAllCaptures):
+            await self._capture.stop_all_captures()
+            self._emit_configs()
+        elif isinstance(command, StartCapture):
+            await self._start_capture(command.trace_id)
+        elif isinstance(command, StopCapture):
+            await self._capture.stop_capture(command.trace_id)
+            self._emit_configs()
+        elif isinstance(command, UpdateAllAutoService):
+            update_all_auto_service(self._settings, command.is_auto_service)
+            self._emit_configs()
+        elif isinstance(command, CheckPermissions):
+            result = await self._screen.check_permissions(True)
+            logger.info("屏幕权限检查结果：%s（授权后要重启 App）", result)
         else:
             logger.warning("未知命令：%r", command)
+        self._emit_worker_status()
 
-    async def _discover_windows(self) -> None:
-        keyword = self._config.capture.window_keyword
-        result = await asyncio.to_thread(self._discover, keyword)
-        pad_codes = {
-            w.title: self._config.vmos.pad_codes[w.title]
-            for w in result.windows
-            if w.title in self._config.vmos.pad_codes
-        }
-        logger.info("发现 %d 个窗口（关键字=%r）", len(result.windows), keyword)
-        if result.error:
-            logger.warning(result.error)
+    # ---------- 各命令 ----------
+
+    async def _find_windows(self, target_title: str) -> None:
+        """查找标题包含 target_title 的窗口。有窗口在捕获时拒绝查找。"""
+        logger.info(f"[Engine] 收到查找窗口请求，目标标题: {target_title}")
+        running = [s for s in self._capture.capture_states.values() if s and s.is_capturing]
+        if running:
+            message = f"有 {len(running)} 个捕获任务正在运行，请先停止所有捕获任务后再查找新窗口"
+            logger.warning(f"[Engine] {message}")
+            self._emit(WindowsFound(target_title, (), message, ok=False))
+            return
+
+        windows = await self._capture._find_all_matched_window_async(target_title)
+        self._found_windows = list(windows or [])
+        if not self._found_windows:
+            message = f"No windows found matching '{target_title}'"
+        else:
+            message = f"Found {len(self._found_windows)} matching windows"
+        logger.info(f"[Engine] {message}")
         self._emit(
-            WindowsDiscovered(
-                windows=result.windows,
-                pad_codes=pad_codes,
-                permission_ok=result.permission_ok,
-                error=result.error,
+            WindowsFound(target_title, tuple(window_view(w) for w in self._found_windows), message)
+        )
+
+    def _reset_windows(self, command: ResetWindows) -> None:
+        """用最近一次找到的窗口生成配置，整体替换 autoconfig.json。"""
+        if not self._found_windows:
+            logger.error("[Engine] 没有可用的窗口配置。请先查找窗口")
+            return
+        configs = build_window_configs(self._found_windows, command.is_auto_service)
+        result = reset_windows(self._settings, configs, command.players)
+        logger.info(f"[Engine] 成功重置 {result.success_count} 个窗口配置（失败 {result.error_count}）")
+        self._emit_configs()
+
+    async def _start_all_captures(self) -> None:
+        """先停止现有捕获，再按配置启动全部窗口。"""
+        logger.info("[Engine] 收到启动所有窗口捕获请求")
+        if self._capture.capture_states:
+            logger.info(f"[Engine] 检测到 {len(self._capture.capture_states)} 个现有捕获状态，先执行清理")
+            await self._capture.stop_all_captures()
+        results = await self._capture.start_all_captures()
+        logger.info(f"[Engine] 启动所有窗口捕获完成，结果: {results}")
+        self._emit_configs()
+
+    async def _start_capture(self, trace_id: str) -> None:
+        """按 trace_id 取配置，启动这个窗口的捕获。"""
+        config = self._settings.get_window_config(trace_id)
+        if config is None:
+            logger.error(f"[Engine] 未找到窗口配置: {trace_id}")
+            return
+        await self._capture.start_capture(
+            window_title=config.window_info.title,
+            debug=config.debug,
+            trace_id=trace_id,
+            window_info=config.window_info,
+            is_auto_service=config.is_auto_service,
+        )
+
+    # ---------- 生命周期 ----------
+
+    def _load_pad_mapping_from_api(self) -> dict[str, str]:
+        cfg = self._config.vmoscloud
+        if not cfg.access_key or not cfg.secret_key:
+            logger.warning("[Engine] 没有配置 [vmoscloud] access_key / secret_key，跳过 VMOS pad 映射加载")
+            return {}
+        client = VmosCloudApiClient(
+            api_host=cfg.api_host, access_key=cfg.access_key, secret_key=cfg.secret_key, timeout_s=15
+        )
+        return load_vmos_mapping(client)
+
+    async def _warm_up_worker(self) -> None:
+        """预热屏幕 Worker，确保处理命令时子进程已启动"""
+        self._emit(WorkerStatus(state="STARTING"))
+        ok = await asyncio.to_thread(self._screen.ensure_worker_running)
+        if ok:
+            logger.info("[Engine] 屏幕Worker预热完成")
+        else:
+            logger.warning("[Engine] 屏幕Worker预热失败")
+        self._emit_worker_status()
+
+    async def _cancel_all_captures(self) -> None:
+        """退出时只取消截图任务，不调用 stop_capture，所以窗口配置保留。"""
+        for state in list(self._capture.capture_states.values()):
+            state.is_capturing = False
+            if state.capture_task:
+                state.capture_task.cancel()
+                try:
+                    await state.capture_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+    # ---------- 消息 ----------
+
+    def _emit_configs(self) -> None:
+        configs = self._settings.get_all_configs()
+        self._emit(
+            ConfigsChanged(
+                configs=tuple(config_view(c) for c in configs),
+                players=self._settings.get_players_config(),
             )
         )
 
-    def _start_session(self, command: StartSession) -> None:
-        if self._status is not SessionStatus.IDLE:
-            logger.warning("已有会话在运行，先停止再开始")
-            return
-        self._status = SessionStatus.RUNNING
-        self._mode = command.mode
-        self._window_title = command.window_title
-        self._pad_code = command.pad_code or None
-        if not self._pad_code:
-            logger.warning("没有 pad_code：仅建议模式可以运行，自动执行模式无法下发动作")
-        logger.info(
-            "会话开始：窗口=%s pad_code=%s 模式=%s（截图循环在 M2 实现）",
-            self._window_title,
-            self._pad_code,
-            self._mode.value,
-        )
-        self._emit_session_state()
-
-    def _stop_session(self) -> None:
-        if self._status is SessionStatus.IDLE:
-            return
-        logger.info("会话停止：窗口=%s", self._window_title)
-        self._status = SessionStatus.IDLE
-        self._window_title = None
-        self._pad_code = None
-        self._emit_session_state()
-
-    def _emit_session_state(self) -> None:
+    def _emit_worker_status(self) -> None:
+        state, restart_count = self._screen.worker_state()
         self._emit(
-            SessionState(
-                status=self._status,
-                mode=self._mode,
-                window_title=self._window_title,
-                pad_code=self._pad_code,
+            WorkerStatus(
+                state=state,
+                restart_count=restart_count,
+                last_error=self._screen.get_last_worker_error(),
             )
         )
 
