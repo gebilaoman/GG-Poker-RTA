@@ -1,9 +1,10 @@
-"""配置：读取 config.toml。文件不存在时写入默认配置。"""
+"""配置：读取 config.toml。文件不存在时复制 config.template.toml 生成。"""
 
 from __future__ import annotations
 
 import dataclasses
 import logging
+import shutil
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,41 +14,13 @@ logger = logging.getLogger(__name__)
 
 MODES = ("SUGGEST", "AUTO")
 
-DEFAULT_CONFIG_TEXT = """\
-# gv-vmos 配置文件
-
-[vmos]
-access_key = ""
-secret_key = ""
-
-# 窗口标题 → pad_code。界面上也可以临时修改。
-[vmos.pad_codes]
-# "GVvmos_013" = "AC32010000000"
-
-[pokerai]
-api_key = ""
-base_url = "https://pokerai.bet"
-decision_timeout_s = 4
-pack_40bb_threshold_bb = 60
-
-[capture]
-interval_ms = 100
-window_keyword = "GVvmos"
-
-[alert]
-feishu_webhook = ""
-
-[app]
-# SUGGEST = 仅建议；AUTO = 自动执行
-default_mode = "SUGGEST"
-"""
 
 
 @dataclass(frozen=True)
-class VmosConfig:
+class VmosCloudConfig:
     access_key: str = ""
     secret_key: str = ""
-    pad_codes: dict[str, str] = field(default_factory=dict)
+    api_host: str = "api.vmoscloud.com"
 
 
 @dataclass(frozen=True)
@@ -76,7 +49,7 @@ class AppConfig:
 
 @dataclass(frozen=True)
 class Config:
-    vmos: VmosConfig = field(default_factory=VmosConfig)
+    vmoscloud: VmosCloudConfig = field(default_factory=VmosCloudConfig)
     pokerai: PokeraiConfig = field(default_factory=PokeraiConfig)
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     alert: AlertConfig = field(default_factory=AlertConfig)
@@ -101,17 +74,13 @@ def _build(cls: type[T], section: Any, name: str) -> T:
 
 def parse_config(text: str) -> Config:
     data = tomllib.loads(text)
-    vmos = _build(VmosConfig, data.get("vmos"), "vmos")
-    pad_codes = {str(k): str(v) for k, v in dict(vmos.pad_codes or {}).items()}
-    vmos = dataclasses.replace(vmos, pad_codes=pad_codes)
-
     app = _build(AppConfig, data.get("app"), "app")
     if app.default_mode not in MODES:
         logger.warning("default_mode=%r 无效，改用 SUGGEST", app.default_mode)
         app = dataclasses.replace(app, default_mode="SUGGEST")
 
     return Config(
-        vmos=vmos,
+        vmoscloud=_build(VmosCloudConfig, data.get("vmoscloud"), "vmoscloud"),
         pokerai=_build(PokeraiConfig, data.get("pokerai"), "pokerai"),
         capture=_build(CaptureConfig, data.get("capture"), "capture"),
         alert=_build(AlertConfig, data.get("alert"), "alert"),
@@ -119,9 +88,9 @@ def parse_config(text: str) -> Config:
     )
 
 
-def load_config(path: Path) -> Config:
+def load_config(path: Path, template: Path) -> Config:
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(DEFAULT_CONFIG_TEXT, encoding="utf-8")
-        logger.info("已写入默认配置：%s", path)
+        shutil.copyfile(template, path)
+        logger.info("没有找到配置文件，已从模板生成：%s", path)
     return parse_config(path.read_text(encoding="utf-8"))

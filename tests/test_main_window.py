@@ -7,16 +7,26 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from engine.bus import (  # noqa: E402
+    CaptureStatus,
+    ConfigsChanged,
+    ConfigView,
+    FindWindows,
     LogLine,
     MessageQueue,
-    Mode,
-    SessionState,
-    SessionStatus,
-    StartSession,
-    WindowInfo,
-    WindowsDiscovered,
+    ResetWindows,
+    StartAllCaptures,
+    StartCapture,
+    StopCapture,
+    UpdateAllAutoService,
+    WindowsFound,
+    WindowView,
 )
 from ui.main_window import MainWindow  # noqa: E402
+
+W1 = WindowView("GVvmos_001", 10, 110, 520, 933, "GVvmos_001")
+W2 = WindowView("GVvmos_002", 553, 110, 520, 933, "GVvmos_002")
+C1 = ConfigView("t1", W1, is_auto_service=False)
+C2 = ConfigView("t2", W2, is_auto_service=False)
 
 
 @pytest.fixture(scope="module")
@@ -27,49 +37,59 @@ def qapp():
 @pytest.fixture
 def window(qapp):
     sent = []
-    win = MainWindow(sent.append, MessageQueue(), Mode.SUGGEST)
+    win = MainWindow(sent.append, MessageQueue())
     yield win, sent
     win.close()
 
 
-def test_discovered_windows_fill_combo_and_pad_code(window):
-    win, _sent = window
-    w1 = WindowInfo("GVvmos_000", "VMOSCloud", 1, 1, 0, 0, 540, 960)
-    w2 = WindowInfo("GVvmos_013", "VMOSCloud", 1, 2, 0, 0, 540, 960)
-    win.handle_message(WindowsDiscovered((w1, w2), {"GVvmos_013": "AC001"}))
-    assert win.window_combo.count() == 2
-    win.window_combo.setCurrentIndex(1)
-    assert win.pad_code_edit.text() == "AC001"
-    assert win.start_button.isEnabled()
-
-
-def test_start_sends_command(window):
+def test_find_saves_configs_automatically(window):
     win, sent = window
-    w = WindowInfo("GVvmos_013", "VMOSCloud", 1, 2, 0, 0, 540, 960)
-    win.handle_message(WindowsDiscovered((w,), {}))
-    win.pad_code_edit.setText(" AC009 ")
-    win.start_button.click()
-    assert sent[-1] == StartSession("GVvmos_013", "AC009", Mode.SUGGEST)
+    win.players_spin.setValue(5)
+    win.find_button.click()
+    assert sent[-1] == FindWindows("GVvmos")
+    assert not win.find_button.isEnabled()  # 查找期间不能再点
+    win.handle_message(WindowsFound("GVvmos", (W1, W2), "Found 2"))
+    assert sent[-1] == ResetWindows(players=5, is_auto_service=False)
+    assert "找到 2 个" in win.found_label.text()
+    assert win.find_button.isEnabled()
 
 
-def test_running_state_locks_controls(window):
-    win, _sent = window
-    w = WindowInfo("GVvmos_013", "VMOSCloud", 1, 2, 0, 0, 540, 960)
-    win.handle_message(WindowsDiscovered((w,), {}))
-    win.handle_message(SessionState(SessionStatus.RUNNING, Mode.AUTO, "GVvmos_013", None))
-    assert not win.start_button.isEnabled()
-    assert win.stop_button.isEnabled()
-    assert win.auto_radio.isChecked()
+def test_find_nothing_keeps_configs(window):
+    win, sent = window
+    win.find_button.click()
+    win.handle_message(WindowsFound("GVvmos", (), "No windows"))
+    assert sent[-1] == FindWindows("GVvmos")  # 没找到时不替换配置
+    win.find_button.click()
+    win.handle_message(WindowsFound("GVvmos", (), "有 1 个捕获任务正在运行", ok=False))
+    assert sent[-1] == FindWindows("GVvmos")
+
+
+def test_configs_table_and_row_buttons(window):
+    win, sent = window
+    win.handle_message(ConfigsChanged((C1, C2), players=6))
+    assert win.config_table.rowCount() == 2
+    assert win.config_table.item(0, 0).text() == "GVvmos_001"
+    win.config_table.cellWidget(1, 6).click()
+    assert sent[-1] == StartCapture("t2")
+
+    win.handle_message(CaptureStatus("t2", "GVvmos_002", "GVvmos_002", True, False))
+    assert win.config_table.item(1, 5).text() == "● 运行中"
+    win.config_table.cellWidget(1, 6).click()
+    assert sent[-1] == StopCapture("t2")
+    assert not win.find_button.isEnabled()  # 有窗口在捕获时不能查找
+
+    win.start_all_button.click()
+    assert sent[-1] == StartAllCaptures()
+
+
+def test_mode_writes_all_configs(window):
+    win, sent = window
+    win.handle_message(ConfigsChanged((C1,), players=6))
+    win.auto_radio.click()
+    assert sent[-1] == UpdateAllAutoService(True)
 
 
 def test_log_line_is_shown(window):
     win, _sent = window
     win.handle_message(LogLine("INFO", "x", "hello", 0.0))
     assert "hello" in win.log_view.toPlainText()
-
-
-def test_permission_button_visibility(window):
-    win, _sent = window
-    win.handle_message(WindowsDiscovered((), {}, permission_ok=False, error="no permission"))
-    assert not win.permission_button.isHidden()
-    assert "no permission" in win.window_detail.text()

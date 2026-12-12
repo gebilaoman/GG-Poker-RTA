@@ -4,56 +4,81 @@
 - 消息和命令都是不可变数据类，不引用引擎内部对象。
 - 引擎把消息放进 MessageQueue；界面定时取出。引擎不调用 Qt。
 - 界面通过 Engine.submit 发送命令。界面不调用引擎的其他方法。
+- 每个窗口的捕获会话用 trace_id 标识。
 """
 
 from __future__ import annotations
 
 import queue
-from dataclasses import dataclass, field
-from enum import Enum
+from dataclasses import dataclass
 from typing import Union
 
 
-class Mode(str, Enum):
-    SUGGEST = "SUGGEST"  # 仅建议
-    AUTO = "AUTO"  # 自动执行
+@dataclass(frozen=True)
+class WindowView:
+    """WindowInfo 的只读副本，给界面用。"""
 
-
-class SessionStatus(str, Enum):
-    IDLE = "IDLE"
-    RUNNING = "RUNNING"
-    STOPPING = "STOPPING"
+    title: str
+    left: int
+    top: int
+    width: int
+    height: int
+    alias: str = ""
 
 
 @dataclass(frozen=True)
-class WindowInfo:
-    title: str
-    owner: str
-    pid: int | None
-    window_id: int | None
-    x: int
-    y: int
-    width: int
-    height: int
+class ConfigView:
+    """WindowConfig 的只读副本，给界面用。"""
+
+    trace_id: str
+    window: WindowView
+    is_auto_service: bool
+    debug: bool = False
 
 
 # ---------- 引擎 → 界面 ----------
 
 
 @dataclass(frozen=True)
-class WindowsDiscovered:
-    windows: tuple[WindowInfo, ...]
-    pad_codes: dict[str, str] = field(default_factory=dict)  # 窗口标题 → pad_code
-    permission_ok: bool = True
-    error: str | None = None
+class WindowsFound:
+    target_title: str
+    windows: tuple[WindowView, ...]
+    message: str = ""
+    ok: bool = True
 
 
 @dataclass(frozen=True)
-class SessionState:
-    status: SessionStatus
-    mode: Mode
-    window_title: str | None = None
+class ConfigsChanged:
+    configs: tuple[ConfigView, ...]
+    players: int
+
+
+@dataclass(frozen=True)
+class CaptureStatus:
+    trace_id: str
+    title: str
+    alias: str
+    is_capturing: bool  # False 表示会话已结束
+    is_auto_service: bool
     pad_code: str | None = None
+
+
+@dataclass(frozen=True)
+class FrameCaptured:
+    trace_id: str
+    image: bytes  # 编码后的图片（JPEG / PNG），界面用 QImage.fromData 解码
+    width: int  # 像素
+    height: int
+    at: float
+
+
+@dataclass(frozen=True)
+class WorkerStatus:
+    """Screen Worker 状态。所有窗口共用一个 Worker。"""
+
+    state: str  # STOPPED / STARTING / RUNNING / STOPPING / RESTARTING
+    restart_count: int = 0
+    last_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,40 +89,65 @@ class LogLine:
     at: float
 
 
-Message = Union[WindowsDiscovered, SessionState, LogLine]
+Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, FrameCaptured, WorkerStatus, LogLine]
 
 
 # ---------- 界面 → 引擎 ----------
 
 
 @dataclass(frozen=True)
-class DiscoverWindows:
+class FindWindows:
+    target_title: str
+
+
+@dataclass(frozen=True)
+class ResetWindows:
+    """用最近一次 FindWindows 找到的窗口生成配置，整体替换 autoconfig.json。"""
+
+    players: int
+    is_auto_service: bool
+
+
+@dataclass(frozen=True)
+class StartAllCaptures:
     pass
 
 
 @dataclass(frozen=True)
-class RequestScreenPermission:
+class StopAllCaptures:
     pass
 
 
 @dataclass(frozen=True)
-class StartSession:
-    window_title: str
-    pad_code: str | None
-    mode: Mode
+class StartCapture:
+    trace_id: str
 
 
 @dataclass(frozen=True)
-class StopSession:
+class StopCapture:
+    trace_id: str
+
+
+@dataclass(frozen=True)
+class UpdateAllAutoService:
+    is_auto_service: bool
+
+
+@dataclass(frozen=True)
+class CheckPermissions:
     pass
 
 
-@dataclass(frozen=True)
-class SetMode:
-    mode: Mode
-
-
-Command = Union[DiscoverWindows, RequestScreenPermission, StartSession, StopSession, SetMode]
+Command = Union[
+    FindWindows,
+    ResetWindows,
+    StartAllCaptures,
+    StopAllCaptures,
+    StartCapture,
+    StopCapture,
+    UpdateAllAutoService,
+    CheckPermissions,
+]
 
 
 class MessageQueue:
