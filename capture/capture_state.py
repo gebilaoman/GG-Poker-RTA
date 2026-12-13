@@ -3,9 +3,14 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import logging
+from typing import Any, Optional
 
 from capture.models import WindowInfo
+from infra.perf_logger import PerfLogger
+from infra.trace_logger import TraceLogger
+
+logger = logging.getLogger(__name__)
 
 
 class CaptureState:
@@ -31,6 +36,17 @@ class CaptureState:
         self.is_auto_service: bool = True
         self.consecutive_capture_failures = 0  # 连续截图失败计数
         self.is_closing_mode: bool = False  # 是否处于关闭窗口模式，影响 i_back 检测时的行为
+        self.perf_logger = None  # 性能日志记录器
+        self.trace_logger = None  # 追踪日志记录器
+
+        # 多窗口状态追踪
+        self.comparison_count = 0  # 比较次数计数
+        self.send_count = 0  # 发送次数计数
+        self.skip_count = 0  # 跳过发送次数计数
+        self.last_comparison_result = None  # 最后一次比较结果
+
+        # 识别用的 game 对象，在 start_capture 时创建
+        self.game = None
 
     def window_changed(self, window_info: WindowInfo) -> bool:
         """检查窗口位置或大小是否发生变化"""
@@ -44,3 +60,45 @@ class CaptureState:
             self.last_window_position = current_position
             return True
         return False
+
+    def update_comparison_stats(self, should_send: bool, comparison_result: Any = None):
+        """更新比较统计信息"""
+        self.comparison_count += 1
+        self.last_comparison_result = comparison_result
+
+        if should_send:
+            self.send_count += 1
+        else:
+            self.skip_count += 1
+
+        # 每100次比较输出一次统计信息
+        if self.comparison_count % 100 == 0:
+            send_ratio = (self.send_count / self.comparison_count) * 100
+            logger.info(f"[Capture] 窗口 {self.trace_window_alias} 统计: 比较{self.comparison_count}次, 发送{self.send_count}次({send_ratio:.1f}%), 跳过{self.skip_count}次")
+
+    def setup_perf_logging(self):
+        """设置性能日志记录器"""
+        self.perf_logger = PerfLogger.get_logger("capture", self.trace_id)
+
+        # 记录会话开始
+        self.perf_logger.info(f"开始新的捕获会话 - 窗口: {self.window_title}")
+        self.perf_logger.info(f"调试模式: {self.debug}")
+
+        return self.perf_logger
+
+    def cleanup_perf_logging(self):
+        """清理性能日志处理器"""
+        if self.perf_logger and self.debug:
+            PerfLogger.cleanup_logger("capture", self.trace_id)
+            self.perf_logger = None
+
+    def setup_trace_logging(self):
+        """设置独立的追踪日志记录器"""
+        self.trace_logger = TraceLogger.get_logger("process", self.trace_id)
+        return self.trace_logger
+
+    def cleanup_trace_logging(self):
+        """清理追踪日志处理器"""
+        if self.trace_logger:
+            TraceLogger.cleanup_logger("process", self.trace_id)
+            self.trace_logger = None

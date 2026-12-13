@@ -86,6 +86,8 @@ class Engine:
             setting_service=self._settings,
             screen=screen,
             emit=self._emit,
+            capture_interval_ms=config.capture.interval_ms,
+            debug=config.capture.debug,
         )
         self._load_pad_mapping = load_pad_mapping or self._load_pad_mapping_from_api
         self._found_windows: list[WindowInfo] = []

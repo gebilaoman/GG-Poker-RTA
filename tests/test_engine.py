@@ -6,7 +6,6 @@ from engine.bus import (
     CaptureStatus,
     ConfigsChanged,
     FindWindows,
-    FrameCaptured,
     MessageQueue,
     ResetWindows,
     StartAllCaptures,
@@ -76,8 +75,10 @@ def test_find_reset_start_stop_flow(setup, data_dir):
         _wait_for(messages, lambda m: isinstance(m, CaptureStatus) and m.is_capturing).trace_id for _ in range(2)
     }
     assert started == {c.trace_id for c in changed.configs}
-    frame = _wait_for(messages, lambda m: isinstance(m, FrameCaptured))
-    assert (frame.width, frame.height) == (520, 933)
+    deadline = time.monotonic() + 3
+    while not screen.regions and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert screen.regions[0] == (10, 110, 520, 933)  # 按配置里的窗口区域截图
 
     # 有窗口在捕获时，不能查找
     engine.submit(FindWindows("GVvmos"))

@@ -1,8 +1,17 @@
 """测试用的假 Worker 代理：不启动子进程，不调用图形 API。"""
 
 import base64
+import io
+
+from PIL import Image
 
 from screen.proxy import WindowData
+
+
+def jpeg_bytes(width, height, color=(0, 128, 0)):
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), color).save(buffer, format="JPEG", quality=75)
+    return buffer.getvalue()
 
 
 class FakeScreen:
@@ -13,6 +22,7 @@ class FakeScreen:
         self.permission_checks = 0
         self.shutdown_calls = 0
         self.state = "STOPPED"
+        self.color = (0, 128, 0)  # 改变它，下一帧就和上一帧不同
 
     # 和 ScreenWorkerProxy 同名的接口
     async def get_all_titles(self, timeout=50.0):
@@ -28,7 +38,7 @@ class FakeScreen:
     def screenshot_sync(self, region=None, image_format="jpeg"):
         self.regions.append(tuple(region) if region else None)
         return {
-            "image_base64": base64.b64encode(b"img").decode(),
+            "image_base64": base64.b64encode(jpeg_bytes(region[2], region[3], self.color)).decode(),
             "format": image_format,
             "size": {"width": region[2], "height": region[3]},
         }
