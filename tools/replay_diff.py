@@ -86,7 +86,12 @@ def main():
             assert x["file"] == y["file"], (case, x["file"], y["file"])
             diffs = []
             for p in parts:
-                diffs += list(diff_paths(normalize(x.get(p), ids_a), normalize(y.get(p), ids_b), p))
+                va, vb = x.get(p), y.get(p)
+                if p.endswith("side_calls"):
+                    # 飞书通知按真实时间计时（行动超时告警），回放快慢不同，触发的帧也不同
+                    va = [c for c in va or [] if not c.startswith("feishu.")]
+                    vb = [c for c in vb or [] if not c.startswith("feishu.")]
+                diffs += list(diff_paths(normalize(va, ids_a), normalize(vb, ids_b), p))
             if diffs:
                 bad += 1
                 case_bad += 1
