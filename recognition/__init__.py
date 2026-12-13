@@ -11,4 +11,10 @@
 from recognition.base import Recognizer
 from recognition.placeholder import PlaceholderRecognizer
 
-__all__ = ["Recognizer", "PlaceholderRecognizer"]
+
+def create_recognizer() -> Recognizer:
+    """当前使用的识别实现。截图循环和回放工具都从这里取。"""
+    return PlaceholderRecognizer()
+
+
+__all__ = ["Recognizer", "PlaceholderRecognizer", "create_recognizer"]

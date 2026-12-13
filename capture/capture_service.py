@@ -25,7 +25,7 @@ from capture.window_config_filter import split_configs_by_live_window_titles
 from engine.bus import CaptureStatus, Message
 from screen.manager import get_worker_manager
 from infra.trace_logger import TraceLogger
-from recognition import PlaceholderRecognizer, Recognizer
+from recognition import Recognizer, create_recognizer
 from screen.proxy import screen_proxy
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class CaptureService:
         self._screen = screen
         self._vmos_mapping: Dict[str, str] = {}
         self._emit = emit or (lambda message: None)
-        self._recognizer: Recognizer = recognizer or PlaceholderRecognizer()
+        self._recognizer: Recognizer = recognizer or create_recognizer()
         self.capture_interval_ms = capture_interval_ms
         # config.toml [capture] debug：打开后所有窗口都按调试模式捕获
         self.debug = debug
