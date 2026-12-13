@@ -42,6 +42,7 @@ from infra.config import Config
 from screen.proxy import screen_proxy
 from vmos.cloud_api import VmosCloudApiClient
 from vmos.pad_mapping import load_vmos_mapping
+from vmos.window_size import STANDARD_WINDOW_SIZE, set_window_size
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ class Engine:
         setting_service: Optional[SettingService] = None,
         capture_service: Optional[CaptureService] = None,
         load_pad_mapping=None,
+        resize_window=set_window_size,
     ) -> None:
         self._config = config
         self._messages = messages
@@ -90,6 +92,7 @@ class Engine:
             debug=config.capture.debug,
         )
         self._load_pad_mapping = load_pad_mapping or self._load_pad_mapping_from_api
+        self._resize_window = resize_window
         self._found_windows: list[WindowInfo] = []
 
         self._thread: threading.Thread | None = None
@@ -207,7 +210,8 @@ class Engine:
             return
 
         windows = await self._capture._find_all_matched_window_async(target_title)
-        self._found_windows = list(windows or [])
+        windows = await self._fix_window_sizes(target_title, list(windows or []))
+        self._found_windows = windows
         if not self._found_windows:
             message = f"No windows found matching '{target_title}'"
         else:
@@ -216,6 +220,26 @@ class Engine:
         self._emit(
             WindowsFound(target_title, tuple(window_view(w) for w in self._found_windows), message)
         )
+
+    async def _fix_window_sizes(self, target_title: str, windows: list[WindowInfo]) -> list[WindowInfo]:
+        """尺寸不是 520×933 的窗口，先设成 520×933，再重新查找，以实际尺寸和位置为准。"""
+        width, height = STANDARD_WINDOW_SIZE
+        wrong = [w for w in windows if (w.size["width"], w.size["height"]) != (width, height)]
+        if not wrong:
+            return windows
+        for w in wrong:
+            logger.info(
+                f"[Engine] 窗口 {w.title} 尺寸为 {w.size['width']}×{w.size['height']}，设为 {width}×{height}"
+            )
+            await self._resize_window(w.title, width, height)
+        windows = list(await self._capture._find_all_matched_window_async(target_title) or [])
+        for w in windows:
+            if (w.size["width"], w.size["height"]) != (width, height):
+                logger.warning(
+                    f"[Engine] 窗口 {w.title} 尺寸仍为 {w.size['width']}×{w.size['height']}，"
+                    f"识别需要 {width}×{height}。请检查辅助功能权限"
+                )
+        return windows
 
     def _reset_windows(self, command: ResetWindows) -> None:
         """用最近一次找到的窗口生成配置，整体替换 autoconfig.json。"""

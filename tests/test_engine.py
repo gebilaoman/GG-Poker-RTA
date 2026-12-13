@@ -105,3 +105,29 @@ def test_shutdown_keeps_configs(data_dir):
     setting_module.SettingService._instance = None
     assert len(setting_module.SettingService().get_all_configs()) == 1  # 退出不删配置
     _pending.pop(id(messages), None)
+
+
+def test_find_fixes_window_size_then_finds_again(data_dir):
+    screen = FakeScreen([window_data("GVvmos_001", 10, 110, 520, 949), window_data("GVvmos_002", 553, 110)])
+    resized = []
+
+    async def fake_resize(title, width, height):
+        resized.append((title, width, height))
+        screen.windows = [
+            window_data(w.title, w.left, w.top, width, height) if w.title == title else w for w in screen.windows
+        ]
+
+    messages = MessageQueue()
+    engine = Engine(Config(), messages, screen=screen, resize_window=fake_resize)
+    engine.start()
+    try:
+        engine.submit(FindWindows("GVvmos"))
+        found = _wait_for(messages, lambda m: isinstance(m, WindowsFound))
+        assert resized == [("GVvmos_001", 520, 933)]  # 只改尺寸不对的窗口
+        assert [(w.title, w.left, w.top, w.width, w.height) for w in found.windows] == [
+            ("GVvmos_001", 10, 110, 520, 933),  # 位置不变，尺寸以重新查找的结果为准
+            ("GVvmos_002", 553, 110, 520, 933),
+        ]
+    finally:
+        engine.shutdown()
+        _pending.pop(id(messages), None)
