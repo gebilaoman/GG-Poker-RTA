@@ -54,3 +54,13 @@ def resource_dir() -> Path:
     if getattr(sys, "frozen", False):
         return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
     return _PROJECT_ROOT
+
+
+def recognition_resources_dir() -> Path:
+    """识别用的区域定义和模板图片。"""
+    return resource_dir() / "resources"
+
+
+def recognition_work_dir() -> Path:
+    """识别写日志、牌局数据的目录。"""
+    return data_dir() / "work"

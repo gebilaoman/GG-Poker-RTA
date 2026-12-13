@@ -9,11 +9,9 @@ import numpy as np
 
 from recognition.gg.constants.positions import POSITION
 from recognition.context.context import context
-from recognition.loader.config_loader import load_config
 from recognition.ocr.has_win_util import identify_winner_from_image
 from recognition.util.logger import setup_logger
 import re
-from easyocr import easyocr
 
 from PIL import Image
 # import time
@@ -2999,23 +2997,6 @@ def is_hero_negotiation(image_object, base_resources_dir=None):
 # RANKS = '23456789TJQKA'
 # SUITS = 'shdc'
 
-# 初始化OCR阅读器（仅启用英文模型+GPU加速）
-if 'reader' not in globals():
-    reader = easyocr.Reader(
-        lang_list=['en'],  # 英文模型包含数字字符集[3](@ref)
-        gpu=True,  # 启用GPU加速[6](@ref)
-        model_storage_directory='model_cache'  # 可选模型缓存目录
-    )
-
-
-def get_result_from_easyocr(image):
-    return reader.readtext(image, detail=0, paragraph=False, text_threshold=0.5)
-
-
-def get_text_from_easyocr(lst):
-    return lst[0] if lst else None
-
-
 # 将cnocr的结果解析成字符串
 def get_text_from_cnocr(result):
     # 移除 text 前面的非数字字符
@@ -3600,26 +3581,6 @@ def get_active_player_bets(ocr, source_image_path, active_players):
     return active_player_bets
 
 
-# 获取有效玩家的玩家名 (EasyOCR版本)
-def get_active_player_names(source_image_path, active_players):
-    active_player_names = []
-
-    # 从配置文件获取玩家名位置
-    player_positions = POSITION.SIX_MAX_TABLE.player_names
-
-    for active_player_position in active_players:
-        for crop_params, player_position in player_positions:
-            if active_player_position == player_position:
-                # 裁剪图像
-                cropped = crop_image(source_image_path, *crop_params)
-                # 转换为 NumPy 数组
-                np_image = np.array(cropped)
-                # 进行 OCR 识别
-                ocr_result = get_result_from_easyocr(np_image)
-                # 提取数字
-                active_player_names.append(get_text_from_easyocr(ocr_result))
-
-    return active_player_names
 
 
 # 是否识别元素都是gg

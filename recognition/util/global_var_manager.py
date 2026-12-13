@@ -1,6 +1,5 @@
 from cnocr import CnOcr
 
-from recognition.db.redis import ThreadSafeRedisManager
 from recognition.util.logger import setup_logger
 
 
@@ -46,10 +45,10 @@ class GlobalVarManager:
     def get_db(self):
         return self.get_value('db')
 
-    def set_redis(self, redis: ThreadSafeRedisManager):
+    def set_redis(self, redis):
         self.set_value('redis', redis)
 
-    def get_redis(self) -> ThreadSafeRedisManager:
+    def get_redis(self):
         return self.get_value('redis')
 
     def set_cn_ocr(self, cn_ocr: CnOcr):
@@ -103,7 +102,6 @@ class GlobalVarManager:
 
 # 在模块级别创建单例实例
 global_var_manager_instance = GlobalVarManager()
-print("在模块级别创建单例实例 global_var_manager_instance+++>")
 
 
 def get_global_var_manager():
@@ -113,13 +111,6 @@ def get_global_var_manager():
 
 def initialize_global_var_manager():
     """Initialize the global variable manager with necessary components."""
-    from recognition.context.context import context
-    from dataclasses import asdict
-
-    # 初始化 Redis 连接（使用线程安全版本）
-    redis_info = asdict(context.redis_config)
-    redis_instance = ThreadSafeRedisManager(redis_info=redis_info)
-
     ## 初始化ocr实例
     cn_ocr =  CnOcr(model_name='densenet-lite-fc')
     cn_ocr_en = CnOcr(det_model_name='en_PP-OCRv3_det', rec_model_name='en_PP-OCRv3', )
@@ -129,7 +120,6 @@ def initialize_global_var_manager():
 
     # Create a global variable manager instance
     global_var_manager = get_global_var_manager()
-    global_var_manager.set_redis(redis_instance)
     global_var_manager.set_cn_ocr(cn_ocr)  ## 中英文
     global_var_manager.set_cn_ocr_en(cn_ocr_en)  ## 中英文
     global_var_manager.set_cn_ocr_doc_136(cn_ocr_doc_136)  ## 玩家筹码专用
