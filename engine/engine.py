@@ -152,6 +152,7 @@ class Engine:
         mapping = await asyncio.to_thread(self._load_pad_mapping)
         self._capture.set_vmos_mapping(mapping)
         await self._warm_up_worker()
+        monitor = asyncio.create_task(self._watch_worker_status())
 
         while True:
             item = await self._commands.get()
@@ -162,6 +163,7 @@ class Engine:
             except Exception:
                 logger.exception("处理命令失败：%r", item)
 
+        monitor.cancel()
         await self._cancel_all_captures()
         logger.info("正在停止 Screen Worker")
         await asyncio.to_thread(self._screen.shutdown)
@@ -270,6 +272,16 @@ class Engine:
         else:
             logger.warning("[Engine] 屏幕Worker预热失败")
         self._emit_worker_status()
+
+    async def _watch_worker_status(self, interval_s: float = 1.0) -> None:
+        """每秒检查一次 Worker 状态，变化时通知界面"""
+        last = None
+        while True:
+            current = self._screen.worker_state()
+            if current != last:
+                last = current
+                self._emit_worker_status()
+            await asyncio.sleep(interval_s)
 
     async def _cancel_all_captures(self) -> None:
         """退出时只取消截图任务，不调用 stop_capture，所以窗口配置保留。"""

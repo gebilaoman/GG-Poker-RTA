@@ -155,7 +155,10 @@ class MainWindow(QMainWindow):
         bar.addWidget(hint)
 
         bar.addStretch(1)
-        self.worker_label = QLabel("Worker：未启动")
+        # 截图进程出问题时才显示
+        self.worker_label = QLabel()
+        self.worker_label.setStyleSheet("color: #e5534b; font-weight: bold;")
+        self.worker_label.hide()
         bar.addWidget(self.worker_label)
         self.permission_button = QPushButton("检查屏幕权限")
         self.permission_button.clicked.connect(lambda: self._submit(CheckPermissions()))
@@ -354,18 +357,16 @@ class MainWindow(QMainWindow):
         self._show_selected()
 
     def _on_worker_status(self, status: WorkerStatus) -> None:
-        names = {
-            "STOPPED": "已停止",
-            "STARTING": "启动中",
-            "RUNNING": "运行中",
-            "STOPPING": "停止中",
-            "RESTARTING": "重启中",
-        }
-        text = f"Worker：{names.get(status.state, status.state)}"
-        if status.restart_count:
-            text += f"（已重启 {status.restart_count} 次）"
+        if status.state in ("RUNNING", "STARTING"):
+            self.worker_label.hide()
+            return
+        if status.state == "RESTARTING":
+            text = f"⚠ 截图进程重启中（第 {status.restart_count} 次）"
+        else:
+            text = "⚠ 截图进程已停止"
         self.worker_label.setText(text)
         self.worker_label.setToolTip(status.last_error or "")
+        self.worker_label.show()
 
     def _append_log(self, line: LogLine) -> None:
         stamp = time.strftime("%H:%M:%S", time.localtime(line.at))
