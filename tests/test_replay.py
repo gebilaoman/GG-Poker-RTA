@@ -2,6 +2,7 @@ import json
 
 from PIL import Image
 
+from recognition import PlaceholderRecognizer
 from tools import replay, replay_diff
 
 
@@ -21,7 +22,7 @@ def test_replay_writes_one_record_per_frame_in_file_order(tmp_path):
     _make_case(shots / "hand_b", [(1, 1, 1)])
     out = tmp_path / "out"
 
-    assert replay.main([str(shots), str(out), "hand_a"]) == 0
+    assert replay.main([str(shots), str(out), "hand_a"], recognizer=PlaceholderRecognizer()) == 0
 
     frames = _frames(out / "hand_a" / "frames.jsonl")
     assert [f["file"] for f in frames] == ["GVvmos_001_000.png", "GVvmos_001_001.png", "GVvmos_001_002.png"]
