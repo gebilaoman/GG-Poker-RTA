@@ -46,6 +46,7 @@ class AlertConfig:
 @dataclass(frozen=True)
 class AppConfig:
     default_mode: str = "SUGGEST"
+    show_log: bool = False
 
 
 @dataclass(frozen=True)

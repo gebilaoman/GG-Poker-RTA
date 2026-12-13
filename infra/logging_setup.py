@@ -1,4 +1,4 @@
-"""日志：写文件（按天轮转，保留 14 天），同时把日志行发给界面。"""
+"""日志：写文件（按天轮转，保留 14 天）和终端；可选发给界面。"""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ class SinkHandler(logging.Handler):
             self.handleError(record)
 
 
-def setup_logging(log_dir: Path, sink: Callable[[LogLine], None] | None = None) -> None:
+def setup_logging(log_dir: Path) -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     root = logging.getLogger()
     root.setLevel(logging.DEBUG)
@@ -55,5 +55,15 @@ def setup_logging(log_dir: Path, sink: Callable[[LogLine], None] | None = None) 
     console.setFormatter(formatter)
     root.addHandler(console)
 
-    if sink is not None:
-        root.addHandler(SinkHandler(sink))
+    # 带 trace_id 的日志同时写进该会话的追踪日志（logs/game_trace/）
+    from infra.trace_logger import TraceRoutingHandler
+
+    routing = TraceRoutingHandler()
+    routing.setLevel(logging.INFO)
+    routing.setFormatter(formatter)
+    root.addHandler(routing)
+
+
+def add_ui_sink(sink: Callable[[LogLine], None]) -> None:
+    """把 INFO 及以上的日志也发给界面（config.toml [app] show_log = true 时调用）。"""
+    logging.getLogger().addHandler(SinkHandler(sink))

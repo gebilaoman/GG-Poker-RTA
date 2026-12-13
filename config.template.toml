@@ -33,3 +33,5 @@ feishu_webhook = ""
 [app]
 # 生成窗口配置时的默认操作模式：SUGGEST = 仅建议；AUTO = 自动执行（写入配置的 is_auto_service）
 default_mode = "SUGGEST"
+# 界面底部显示日志（开发时方便查看）。日志总是写在 logs/app.log。改完重启程序生效。
+show_log = false

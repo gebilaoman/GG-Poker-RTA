@@ -90,12 +90,6 @@ def test_mode_writes_all_configs(window):
     assert sent[-1] == UpdateAllAutoService(True)
 
 
-def test_log_line_is_shown(window):
-    win, _sent = window
-    win.handle_message(LogLine("INFO", "x", "hello", 0.0))
-    assert "hello" in win.log_view.toPlainText()
-
-
 def test_worker_label_only_shows_problems(window):
     win, _sent = window
     assert win.worker_label.isHidden()
@@ -109,3 +103,16 @@ def test_worker_label_only_shows_problems(window):
     assert win.worker_label.isHidden()
     win.handle_message(WorkerStatus("STOPPED"))
     assert "已停止" in win.worker_label.text()
+
+
+def test_log_panel_hidden_by_default(window):
+    win, _sent = window
+    assert win.log_view is None
+    win.handle_message(LogLine("INFO", "x", "hello", 0.0))  # 不报错
+
+
+def test_log_panel_when_enabled(qapp):
+    win = MainWindow(lambda c: None, MessageQueue(), show_log=True)
+    win.handle_message(LogLine("INFO", "x", "hello", 0.0))
+    assert "hello" in win.log_view.toPlainText()
+    win.close()

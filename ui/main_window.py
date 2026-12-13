@@ -14,7 +14,7 @@ import time
 from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFont, QImage, QPixmap
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -42,7 +42,6 @@ from engine.bus import (
     ConfigsChanged,
     ConfigView,
     FindWindows,
-    FrameCaptured,
     LogLine,
     Message,
     MessageQueue,
@@ -80,23 +79,23 @@ class MainWindow(QMainWindow):
         messages: MessageQueue,
         default_auto_service: bool = False,
         default_keyword: str = "GVvmos",
+        show_log: bool = False,
     ) -> None:
         super().__init__()
         self._submit = submit
         self._messages = messages
         self._configs: list[ConfigView] = []
         self._running: dict[str, CaptureStatus] = {}  # trace_id → 正在捕获的状态
-        self._frames: dict[str, tuple[QPixmap, FrameCaptured]] = {}  # trace_id → 最近一帧
         self._searching = False  # 查找期间禁用"查找窗口"
 
         self.setWindowTitle("GV VMOS 助手")
-        self.resize(1360, 900)
+        self.resize(1100, 760)
 
         central = QWidget()
         root = QVBoxLayout(central)
         root.addLayout(self._build_find_bar(default_keyword))
         root.addLayout(self._build_control_bar(default_auto_service))
-        root.addWidget(self._build_body(), stretch=1)
+        root.addWidget(self._build_body(show_log), stretch=1)
         self.setCentralWidget(central)
 
         self._timer = QTimer(self)
@@ -165,53 +164,36 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.permission_button)
         return bar
 
-    def _build_body(self) -> QSplitter:
-        live_box = QGroupBox("① 实时画面")
-        live_layout = QVBoxLayout(live_box)
-        self.frame_label = QLabel()
-        self.frame_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.frame_label.setMinimumSize(200, 200)
-        live_layout.addWidget(self.frame_label, stretch=1)
-        self.frame_caption = QLabel("选中一个窗口配置")
-        self.frame_caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.frame_caption.setWordWrap(True)
-        live_layout.addWidget(self.frame_caption)
-
-        config_box = QGroupBox("窗口配置（autoconfig.json）")
+    def _build_body(self, show_log: bool) -> QSplitter:
+        config_box = QGroupBox("窗口配置")
         config_layout = QVBoxLayout(config_box)
         self.config_table = QTableWidget(0, len(COLUMNS))
         self.config_table.setHorizontalHeaderLabels(COLUMNS)
-        self.config_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.config_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.config_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.config_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.config_table.verticalHeader().setVisible(False)
         self.config_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.config_table.horizontalHeader().setStretchLastSection(True)
-        self.config_table.itemSelectionChanged.connect(self._show_selected)
         config_layout.addWidget(self.config_table)
 
-        right = QSplitter(Qt.Orientation.Vertical)
-        right.addWidget(config_box)
-        right.addWidget(_placeholder_box("② 当前牌局", "M3：手牌、公共牌、底池、各位置状态、行动历史"))
-        right.addWidget(_placeholder_box("③ 决策", "M4：请求 / 响应 / 频率、选中动作、执行结果"))
-
-        top = QSplitter(Qt.Orientation.Horizontal)
-        top.addWidget(live_box)
-        top.addWidget(right)
-        top.setSizes([420, 900])
-
-        log_box = QGroupBox("⑤ 事件与日志")
-        log_layout = QVBoxLayout(log_box)
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        self.log_view.setMaximumBlockCount(LOG_MAX_LINES)
-        self.log_view.setFont(QFont("Menlo", 11))
-        log_layout.addWidget(self.log_view)
-
         body = QSplitter(Qt.Orientation.Vertical)
-        body.addWidget(top)
-        body.addWidget(log_box)
-        body.setSizes([620, 240])
+        body.addWidget(config_box)
+        body.addWidget(_placeholder_box("当前牌局", "待接入：手牌、公共牌、底池、各位置状态、行动历史"))
+        body.addWidget(_placeholder_box("决策", "待接入：请求 / 响应 / 频率、选中动作、执行结果"))
+        body.setSizes([360, 200, 160])
+
+        # 日志区：config.toml [app] show_log = true 时显示
+        self.log_view: QPlainTextEdit | None = None
+        if show_log:
+            log_box = QGroupBox("日志")
+            log_layout = QVBoxLayout(log_box)
+            self.log_view = QPlainTextEdit()
+            self.log_view.setReadOnly(True)
+            self.log_view.setMaximumBlockCount(LOG_MAX_LINES)
+            self.log_view.setFont(QFont("Menlo", 11))
+            log_layout.addWidget(self.log_view)
+            body.addWidget(log_box)
+            body.setSizes([300, 160, 120, 240])
         return body
 
     # ---------- 用户操作 ----------
@@ -239,13 +221,6 @@ class MainWindow(QMainWindow):
         else:
             self._submit(StartCapture(trace_id))
 
-    def selected_trace_id(self) -> str | None:
-        rows = self.config_table.selectionModel().selectedRows()
-        if not rows:
-            return None
-        row = rows[0].row()
-        return self._configs[row].trace_id if 0 <= row < len(self._configs) else None
-
     # ---------- 消息处理 ----------
 
     def _drain_messages(self) -> None:
@@ -259,8 +234,6 @@ class MainWindow(QMainWindow):
             self._on_configs(message)
         elif isinstance(message, CaptureStatus):
             self._on_capture_status(message)
-        elif isinstance(message, FrameCaptured):
-            self._on_frame(message)
         elif isinstance(message, WorkerStatus):
             self._on_worker_status(message)
         elif isinstance(message, LogLine):
@@ -279,18 +252,16 @@ class MainWindow(QMainWindow):
         self._update_controls()
 
     def _on_configs(self, message: ConfigsChanged) -> None:
-        selected = self.selected_trace_id()
         self._configs = list(message.configs)
         self.players_spin.setValue(message.players)
         if self._configs:
             auto = all(c.is_auto_service for c in self._configs)
             (self.auto_radio if auto else self.suggest_radio).setChecked(True)
-        self._fill_table(selected)
+        self._fill_table()
         self._update_controls()
 
-    def _fill_table(self, selected: str | None = None) -> None:
+    def _fill_table(self) -> None:
         table = self.config_table
-        table.blockSignals(True)
         table.setRowCount(len(self._configs))
         for row, config in enumerate(self._configs):
             w = config.window
@@ -310,51 +281,14 @@ class MainWindow(QMainWindow):
             button = QPushButton("停止" if running else "开始")
             button.clicked.connect(lambda _=False, t=config.trace_id: self._toggle_capture(t))
             table.setCellWidget(row, len(COLUMNS) - 1, button)
-            if config.trace_id == selected:
-                table.selectRow(row)
-        if table.selectionModel() and not table.selectionModel().selectedRows() and self._configs:
-            table.selectRow(0)
-        table.blockSignals(False)
-        self._show_selected()
 
     def _on_capture_status(self, status: CaptureStatus) -> None:
         if status.is_capturing:
             self._running[status.trace_id] = status
         else:
             self._running.pop(status.trace_id, None)
-        self._fill_table(self.selected_trace_id())
+        self._fill_table()
         self._update_controls()
-
-    def _on_frame(self, frame: FrameCaptured) -> None:
-        image = QImage.fromData(frame.image)
-        if image.isNull():
-            self._append_log(LogLine("WARNING", "ui", f"[{frame.trace_id}] 截图解码失败", frame.at))
-            return
-        self._frames[frame.trace_id] = (QPixmap.fromImage(image), frame)
-        if frame.trace_id == self.selected_trace_id():
-            self._show_selected()
-
-    def _show_selected(self) -> None:
-        trace_id = self.selected_trace_id()
-        stored = self._frames.get(trace_id) if trace_id else None
-        if stored is None:
-            self.frame_label.clear()
-            self.frame_caption.setText("还没有画面（开始捕获后显示）" if trace_id else "选中一个窗口配置")
-            return
-        pixmap, frame = stored
-        self.frame_label.setPixmap(
-            pixmap.scaled(
-                self.frame_label.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-        )
-        stamp = time.strftime("%H:%M:%S", time.localtime(frame.at))
-        self.frame_caption.setText(f"{frame.width}×{frame.height} 像素，{stamp}")
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt 命名)
-        super().resizeEvent(event)
-        self._show_selected()
 
     def _on_worker_status(self, status: WorkerStatus) -> None:
         if status.state in ("RUNNING", "STARTING"):
@@ -369,6 +303,8 @@ class MainWindow(QMainWindow):
         self.worker_label.show()
 
     def _append_log(self, line: LogLine) -> None:
+        if self.log_view is None:
+            return
         stamp = time.strftime("%H:%M:%S", time.localtime(line.at))
         self.log_view.appendPlainText(f"{stamp} [{line.level}] {line.text}")
 
