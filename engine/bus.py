@@ -64,15 +64,6 @@ class CaptureStatus:
 
 
 @dataclass(frozen=True)
-class FrameCaptured:
-    trace_id: str
-    image: bytes  # 编码后的图片（JPEG / PNG），界面用 QImage.fromData 解码
-    width: int  # 像素
-    height: int
-    at: float
-
-
-@dataclass(frozen=True)
 class WorkerStatus:
     """Screen Worker 状态。所有窗口共用一个 Worker。"""
 
@@ -83,13 +74,15 @@ class WorkerStatus:
 
 @dataclass(frozen=True)
 class LogLine:
+    """一行日志。只在 config.toml [app] show_log = true 时发给界面。"""
+
     level: str
     source: str
     text: str
     at: float
 
 
-Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, FrameCaptured, WorkerStatus, LogLine]
+Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, WorkerStatus, LogLine]
 
 
 # ---------- 界面 → 引擎 ----------

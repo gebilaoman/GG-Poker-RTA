@@ -38,3 +38,10 @@ def test_existing_config_is_not_overwritten(tmp_path):
     path.write_text('[vmoscloud]\naccess_key = "mine"\n', encoding="utf-8")
     assert load_config(path, config_template_path()).vmoscloud.access_key == "mine"
     assert "mine" in path.read_text(encoding="utf-8")
+
+
+def test_switches_default_off():
+    config = parse_config("")
+    assert config.app.show_log is False
+    assert config.capture.debug is False
+    assert parse_config("[app]\nshow_log = true\n").app.show_log is True

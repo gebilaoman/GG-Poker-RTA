@@ -14,7 +14,7 @@ from engine.bus import MessageQueue
 from engine.engine import Engine
 from infra.alert import FeishuAlert
 from infra.config import load_config
-from infra.logging_setup import setup_logging
+from infra.logging_setup import add_ui_sink, setup_logging
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +24,11 @@ def main() -> int:
     multiprocessing.freeze_support()
 
     messages = MessageQueue()
-    setup_logging(paths.logs_dir(), sink=messages.put)
+    setup_logging(paths.logs_dir())
     config = load_config(paths.config_path(), paths.config_template_path())
     logger.info("数据目录：%s", paths.data_dir())
+    if config.app.show_log:
+        add_ui_sink(messages.put)
 
     # 先配置日志和读取配置，再 import Qt
     from PySide6.QtWidgets import QApplication
@@ -49,6 +51,7 @@ def main() -> int:
         messages,
         default_auto_service=config.app.default_mode == "AUTO",
         default_keyword=config.capture.window_keyword,
+        show_log=config.app.show_log,
     )
     window.show()
     try:

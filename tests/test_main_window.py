@@ -20,6 +20,7 @@ from engine.bus import (  # noqa: E402
     UpdateAllAutoService,
     WindowsFound,
     WindowView,
+    WorkerStatus,
 )
 from ui.main_window import MainWindow  # noqa: E402
 
@@ -89,7 +90,29 @@ def test_mode_writes_all_configs(window):
     assert sent[-1] == UpdateAllAutoService(True)
 
 
-def test_log_line_is_shown(window):
+def test_worker_label_only_shows_problems(window):
     win, _sent = window
+    assert win.worker_label.isHidden()
+    win.handle_message(WorkerStatus("RUNNING"))
+    assert win.worker_label.isHidden()
+    win.handle_message(WorkerStatus("RESTARTING", restart_count=2, last_error="Request timeout"))
+    assert not win.worker_label.isHidden()
+    assert "重启中（第 2 次）" in win.worker_label.text()
+    assert win.worker_label.toolTip() == "Request timeout"
+    win.handle_message(WorkerStatus("RUNNING", restart_count=2))
+    assert win.worker_label.isHidden()
+    win.handle_message(WorkerStatus("STOPPED"))
+    assert "已停止" in win.worker_label.text()
+
+
+def test_log_panel_hidden_by_default(window):
+    win, _sent = window
+    assert win.log_view is None
+    win.handle_message(LogLine("INFO", "x", "hello", 0.0))  # 不报错
+
+
+def test_log_panel_when_enabled(qapp):
+    win = MainWindow(lambda c: None, MessageQueue(), show_log=True)
     win.handle_message(LogLine("INFO", "x", "hello", 0.0))
     assert "hello" in win.log_view.toPlainText()
+    win.close()

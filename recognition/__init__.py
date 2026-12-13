@@ -1,0 +1,14 @@
+"""识别黑盒。
+
+截图循环只通过 Recognizer 接口使用识别功能：
+- create_game：每个捕获会话创建一个 game 对象（保存这张牌桌的识别状态）。
+- compare：比较前后两帧，决定这一帧要不要处理。
+- process：处理一帧（识别、更新牌局状态、请求决策）。
+
+现在用 PlaceholderRecognizer 占位，不做识别。
+"""
+
+from recognition.base import Recognizer
+from recognition.placeholder import PlaceholderRecognizer
+
+__all__ = ["Recognizer", "PlaceholderRecognizer"]

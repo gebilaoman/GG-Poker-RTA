@@ -35,6 +35,7 @@ class PokeraiConfig:
 class CaptureConfig:
     interval_ms: int = 100
     window_keyword: str = "GVvmos"
+    debug: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class AlertConfig:
 @dataclass(frozen=True)
 class AppConfig:
     default_mode: str = "SUGGEST"
+    show_log: bool = False
 
 
 @dataclass(frozen=True)

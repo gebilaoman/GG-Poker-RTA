@@ -42,16 +42,24 @@ class FakeWorkerManager:
         self.watchdog_reasons.append(reason)
 
 
-def _service(screen, emitted=None, pad_codes=None):
-    wm = FakeWorkerManager()
+@pytest.fixture
+def wm(monkeypatch):
+    import capture.capture_service as capture_service_module
+
+    manager = FakeWorkerManager()
+    monkeypatch.setattr(capture_service_module, "get_worker_manager", lambda: manager)
+    return manager
+
+
+def _service(screen, emitted=None, pad_codes=None, **kwargs):
     service = CaptureService(
         setting_service=SettingService(),
         screen=screen,
         emit=(emitted.append if emitted is not None else None),
-        worker_manager_getter=lambda: wm,
+        **kwargs,
     )
     service.set_vmos_mapping(pad_codes)
-    return service, wm
+    return service
 
 
 def test_old_autoconfig_file_is_readable(data_dir):
@@ -65,9 +73,9 @@ def test_old_autoconfig_file_is_readable(data_dir):
     assert settings.get_players_config() == 6
 
 
-def test_find_all_matched_windows_uses_worker_window_data(data_dir):
+def test_find_all_matched_windows_uses_worker_window_data(data_dir, wm):
     screen = FakeScreen([window_data("GVvmos_001", 10, 110), window_data("Finder", 0, 0)])
-    service, _ = _service(screen)
+    service = _service(screen)
     (info,) = asyncio.run(service._find_all_matched_window_async("gvvmos"))  # 忽略大小写
     assert info.box == {"left": 10, "top": 110, "right": 530, "bottom": 1043}
     assert info.position == {"x": 10, "y": 110}
@@ -114,10 +122,10 @@ def test_update_all_auto_service(data_dir):
     assert [c.is_auto_service for c in updated] == [False, False]
 
 
-def test_start_all_captures_uses_config_region_and_skips_missing(data_dir):
+def test_start_all_captures_uses_config_region_and_skips_missing(data_dir, wm):
     screen = FakeScreen([window_data("GVvmos_001", 10, 110)])
     emitted = []
-    service, wm = _service(screen, emitted, pad_codes={"GVvmos_001": "AC001"})
+    service = _service(screen, emitted, pad_codes={"GVvmos_001": "AC001"})
     live = WindowConfig(**OLD_AUTOCONFIG["windows"][0])
     gone = live.model_copy(deep=True)
     gone.trace_id = "t-gone"
@@ -143,9 +151,9 @@ def test_start_all_captures_uses_config_region_and_skips_missing(data_dir):
     assert state.trace_window_alias == "GVvmos_001"
 
 
-def test_start_capture_without_window_info_finds_by_title(data_dir):
+def test_start_capture_without_window_info_finds_by_title(data_dir, wm):
     screen = FakeScreen([window_data("xx GVvmos_002 yy", 553, 110)])
-    service, _ = _service(screen)
+    service = _service(screen)
 
     async def run():
         info = await service.start_capture("GVvmos_002", trace_id="t1")
@@ -159,9 +167,9 @@ def test_start_capture_without_window_info_finds_by_title(data_dir):
         asyncio.run(service.start_capture("nope", trace_id="t2"))
 
 
-def test_stop_capture_deletes_window_config(data_dir):
+def test_stop_capture_deletes_window_config(data_dir, wm):
     screen = FakeScreen([window_data("GVvmos_001", 10, 110)])
-    service, _ = _service(screen)
+    service = _service(screen)
     config = WindowConfig(**OLD_AUTOCONFIG["windows"][0])
     service.setting_service.add_window_config(config)
 

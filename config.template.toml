@@ -23,6 +23,9 @@ interval_ms = 100
 # 查找窗口时用的标题关键字：标题包含它的窗口都会找到（忽略大小写）。
 # 例如 "GVvmos" 能找到 GVvmos_001、GVvmos_002 …
 window_keyword = "GVvmos"
+# 调试模式：true 时，每一帧截图都保存到 screenshots/，并写性能日志 logs/perf/。
+# 截图很占磁盘，只在排查问题时打开。改完重启程序生效。
+debug = false
 
 [alert]
 feishu_webhook = ""
@@ -30,3 +33,5 @@ feishu_webhook = ""
 [app]
 # 生成窗口配置时的默认操作模式：SUGGEST = 仅建议；AUTO = 自动执行（写入配置的 is_auto_service）
 default_mode = "SUGGEST"
+# 界面底部显示日志（开发时方便查看）。日志总是写在 logs/app.log。改完重启程序生效。
+show_log = false
