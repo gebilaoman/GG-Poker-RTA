@@ -1,122 +1,13 @@
 """
-GG 工具模块 - 通过 Worker 进程隔离 pywinctl 调用
-
-此模块的所有 pywinctl 调用都在 Worker 进程执行，
-避免主进程因 macOS 图形 API 阻塞而 freeze。
+GG 工具模块：图像区域遮挡检测。
 """
 
-import time
 import cv2
 import numpy as np
-import pyautogui
 
-from recognition.util.dateUtil import get_current_time
 from recognition.util.logger import setup_logger
-# 导入屏幕操作代理 - 用于隔离可能导致 freeze 的 pywinctl 调用
-from capture.screen_worker_proxy import screen_proxy
 
 logger = setup_logger(__name__)
-
-
-def close_window_by_partial_title(partial_title):
-    """
-    关闭包含指定标题的窗口 (同步版本)
-    
-    通过 Worker 进程执行 pywinctl 调用，避免主进程 freeze
-    """
-    # 通过 Worker 进程检查权限
-    screen_proxy.check_permissions_sync(True)
-    try:
-        # 通过 Worker 进程获取所有活动窗口
-        windows = screen_proxy.get_windows_with_title_sync(partial_title)
-
-        # 遍历窗口并查找标题中包含指定关键字的窗口
-        print(f'正在查找包含 "{partial_title}" 的窗口...，找到 {len(windows)} 个窗口。')
-        if windows:
-            for win in windows:
-                # 通过 Worker 进程提升窗口
-                screen_proxy.raise_window_sync(win.title)
-                # 关闭窗口（pyautogui 键盘操作是安全的）
-                pyautogui.hotkey('command', 'w')
-                time.sleep(0.1)
-                print(f'窗口包含 "{partial_title}" 的窗口已关闭。')
-        print(f'找不到包含 "{partial_title}" 的窗口。')
-        return True
-    except Exception as e:
-        print(f'关闭窗口时出错：{e}')
-        return False
-
-
-async def close_window_by_partial_title_async(partial_title):
-    """
-    关闭包含指定标题的窗口 (异步版本)
-    
-    通过 Worker 进程执行 pywinctl 调用，避免主进程 freeze
-    """
-    import asyncio
-    # 通过 Worker 进程检查权限
-    await screen_proxy.check_permissions(True)
-    try:
-        # 通过 Worker 进程获取所有活动窗口
-        windows = await screen_proxy.get_windows_with_title(partial_title)
-
-        # 遍历窗口并查找标题中包含指定关键字的窗口
-        print(f'正在查找包含 "{partial_title}" 的窗口...，找到 {len(windows)} 个窗口。')
-        if windows:
-            for win in windows:
-                # 通过 Worker 进程提升窗口
-                await screen_proxy.raise_window(win.title)
-                # 关闭窗口（pyautogui 键盘操作是安全的）
-                pyautogui.hotkey('command', 'w')
-                await asyncio.sleep(0.1)
-                print(f'窗口包含 "{partial_title}" 的窗口已关闭。')
-        print(f'找不到包含 "{partial_title}" 的窗口。')
-        return True
-    except Exception as e:
-        print(f'关闭窗口时出错：{e}')
-        return False
-
-
-def reactivate_gg_window():
-    title = 'GVvmos'
-    # 先关闭现在所有的德扑窗口
-    is_win_close = close_window_by_partial_title(title)
-    if not is_win_close:
-        print(f"[{get_current_time()}] 窗口未关闭")
-        return
-
-    # 聚焦GG扑克窗口，进行新窗口打开
-    gg_window_info = screen_proxy.get_window_info_sync('GG扑克')
-    print(f"[{get_current_time()}]GG扑克 window_info: {gg_window_info}")
-    if gg_window_info in ({}, None, ''):
-        return
-    else:
-        x, y = gg_window_info.get('position')
-        width, height = gg_window_info.get('size')
-        pyautogui.moveTo(x + width / 2, y + 15)
-        pyautogui.click()
-        time.sleep(0.1)
-        pyautogui.moveTo(x + width * 0.8, y + height * 0.4)
-        pyautogui.click()
-        time.sleep(0.1)
-        pyautogui.moveTo(x + width * 0.8, y + height * 0.86)
-        pyautogui.click()
-
-    # 找到德扑窗口，进行重定位置操作
-    window_info = screen_proxy.get_window_info_sync('GVvmos')
-    print(f"[{get_current_time()}]德扑 window_info: {window_info}")
-    if window_info in ({}, None, ''):
-        return
-    else:
-        position = window_info.get('position')
-        width, height = window_info.get('size')
-        if width > 0 and height > 0:
-            x, y = position
-            pyautogui.moveTo(x + width / 2, y + height / 2)
-            pyautogui.click()
-            print("We found it at X:" + str(x + width / 2) + " Y:" + str(y + height / 2))
-            pyautogui.hotkey('command', 'ctrl', '1')
-    return window_info
 
 
 def detect_border_obstruction(img: np.ndarray, max_score_threshold: float = 30.0, avg_score_threshold: float = 16.0, cover_color: str = "", cover_threshold: float = 0.20, ocr=None) -> bool:

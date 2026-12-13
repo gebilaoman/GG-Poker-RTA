@@ -15,6 +15,7 @@ dependencies = [
     "pydantic~=2.12.3",
     "pywinctl~=0.4.1",
     "requests~=2.32.3",
+    "scikit-image==0.26.0",
 ]
 
 [dependency-groups]

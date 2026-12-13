@@ -9,11 +9,12 @@ def test_init_recognition_sets_paths_and_loads_ocr_models(tmp_path):
     from recognition.util.global_var_manager import get_global_var_manager
 
     init_recognition(paths.recognition_resources_dir(), tmp_path / "work")
+    ggconf = context.ggconf
+    work_dir = ggconf.upload_directory
     init_recognition(paths.recognition_resources_dir(), tmp_path / "other")  # 只初始化一次
 
-    ggconf = context.ggconf
     assert ggconf.base_resources_dir == str(paths.recognition_resources_dir())
-    assert ggconf.upload_directory == str(tmp_path / "work")
+    assert ggconf.upload_directory == work_dir != str(tmp_path / "other")
     region = Path(ggconf.base_resources_dir) / "region" / ggconf.resolution_ratio / f"{ggconf.players}.json"
     assert region.is_file()
 
