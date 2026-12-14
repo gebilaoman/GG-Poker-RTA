@@ -12,6 +12,7 @@ dependencies = [
     "onnxruntime==1.23.2",
     "opencv-python-headless==4.11.0.86",
     "pillow==12.1.0",
+    "pokereval==0.2.0",
     "pydantic~=2.12.3",
     "pywinctl~=0.4.1",
     "requests~=2.32.3",

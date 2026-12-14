@@ -1,7 +1,9 @@
 """GG 牌桌识别。
 
 - compare：区域比较器（recognition.gg.compare_images_direct）。
-- create_game / process：还没有接入，暂时使用占位实现。
+- create_game：GGGame，保存一张牌桌的牌局状态。
+- process：process_and_save_file_v3，保存截图、识别、更新牌局、整理结果。
+  GTO 后处理（同伴、KPI、请求决策）还没有接入，use_gto_analyze=False。
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ from PIL import Image
 
 from app import paths
 from recognition.base import CompareResult
-from recognition.placeholder import PlaceholderRecognizer
 from recognition.runtime import init_recognition
 
 
@@ -32,10 +33,14 @@ def pil_to_cv2(pil_image: Image.Image) -> np.ndarray:
 class GGRecognizer:
     def __init__(self) -> None:
         init_recognition(paths.recognition_resources_dir(), paths.recognition_work_dir())
-        self._placeholder = PlaceholderRecognizer()
 
     def create_game(self, game_config: Dict[str, Any], debug: bool) -> Any:
-        return self._placeholder.create_game(game_config, debug)
+        from recognition.gg.holem.game import GGGame
+
+        game = GGGame(players=[], game_config=game_config)
+        game.debug = debug
+        game.redis = None  # 不使用 redis
+        return game
 
     def compare(self, last_image: Image.Image, image: Image.Image, trace_id: str) -> CompareResult:
         from recognition.gg import compare_images_direct
@@ -45,4 +50,15 @@ class GGRecognizer:
 
     def process(self, game: Any, file_binary: bytes, file_base_name: str, user_name: str,
                 file_ext: str, trace_alias: str | None) -> Dict[str, Any]:
-        return self._placeholder.process(game, file_binary, file_base_name, user_name, file_ext, trace_alias)
+        from recognition.gg.holem.gg_process_util import process_and_save_file_v3
+
+        return process_and_save_file_v3(
+            game=game,
+            file_binary=file_binary,
+            file_base_name=file_base_name,
+            user_name=user_name,
+            file_ext=file_ext,
+            trace_alias=trace_alias,
+            use_gto_analyze=False,
+            token=None,
+        )

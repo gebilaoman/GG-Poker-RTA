@@ -158,18 +158,7 @@ class MaskAnimationStrategy(RegionStrategy):
             
             logger.info(f"[{trace_id}] 遮罩策略发现特征(hash:{crop_hash})，准备通过接口触发。")
             
-            # 1. 发送飞书通知 (通过接口异步发送，无需 token)
-            data = {"遮罩 Hash": crop_hash}
-            if image_path:
-                data["图片路径"] = image_path
-                
-            console_handler_instance.notify_feishu(
-                trace_id=trace_id, 
-                title="🎬 遮罩动画自动关闭触发", 
-                data=data
-            )
-
-            # 2. 通过 ConsoleHandler 异步调用接口触发 Action (无需传入 token)
+            # 通过 ConsoleHandler 异步调用接口触发 Action (无需传入 token)
             console_handler_instance.handle_mask_animation_close(trace_id, crop_hash, 'demo_token')
             
         except Exception as e:

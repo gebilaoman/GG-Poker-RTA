@@ -7,13 +7,15 @@
 - 每帧和截图循环的调用方式一样：先和上一帧比较（compare），再处理这一帧（process）。
   为了得到每一帧的结果，回放时每一帧都处理，不管比较结果。
 - 输出：<输出目录>/<牌局目录>/frames.jsonl，每行一帧：
-  file、compare（is_different、details）、compare_side_calls（比较时触发的动作）、result（process 的返回值）、error。
+  file、compare（is_different、details）、compare_side_calls（比较时触发的动作）、
+  result（process 的返回值）、ocr（这一帧的原始识别结果）、side_calls（处理时触发的动作）、error。
 - 回放时不执行动作：console_handler 的动作只记录名称。
 - 用 tools.replay_diff 比较两次回放的输出。
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import sys
@@ -89,6 +91,25 @@ def record_actions() -> None:
             setattr(console_handler_instance, name, recorder(name))
 
 
+_raw_ocr: dict[str, Any] = {}
+
+
+def record_raw_ocr() -> None:
+    """记录每一帧的原始识别结果（结果整理之前）。识别实现没有这一步时跳过。"""
+    try:
+        import recognition.gg.holem.gg_process_util as process_util
+    except ImportError:
+        return
+    real = process_util.ocr_decompose_full_image_serial
+
+    def wrapper(game: Any, path: Any, file_binary: Any = None) -> Any:
+        result = real(game, path, file_binary)
+        _raw_ocr["value"] = copy.deepcopy(result)
+        return result
+
+    process_util.ocr_decompose_full_image_serial = wrapper
+
+
 def replay_case(recognizer: Any, case: str, directory: Path, images: list[str]) -> Iterator[dict[str, Any]]:
     trace_id = "replay_" + case.replace(os.sep, "_")
     game = recognizer.create_game(replay_game_config(trace_id), False)
@@ -111,6 +132,8 @@ def replay_case(recognizer: Any, case: str, directory: Path, images: list[str]) 
         record["compare_side_calls"] = list(_side_calls)
 
         stem, ext = os.path.splitext(name)
+        _raw_ocr.pop("value", None)
+        _side_calls.clear()
         try:
             record["result"] = recognizer.process(
                 game=game,
@@ -123,6 +146,8 @@ def replay_case(recognizer: Any, case: str, directory: Path, images: list[str]) 
         except Exception as e:
             record["error"] = repr(e)
             record["traceback"] = traceback.format_exc()
+        record["ocr"] = _raw_ocr.get("value")
+        record["side_calls"] = list(_side_calls)
         yield record
 
 
@@ -137,6 +162,7 @@ def main(argv: list[str], recognizer: Any = None) -> int:
         from recognition import create_recognizer
         recognizer = create_recognizer()
     record_actions()
+    record_raw_ocr()
 
     for case, directory, images in find_cases(root):
         if only and case not in only and case.split(os.sep)[0] not in only:

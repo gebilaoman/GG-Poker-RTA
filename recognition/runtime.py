@@ -38,7 +38,10 @@ def init_recognition(resource_dir: Path, work_dir: Path) -> None:
         ggconf.player_interval = 0.01
         Path(work_dir).mkdir(parents=True, exist_ok=True)
 
+        from recognition.config.data_loader import DEFAULT_TABLE_SWITCH_CONDITIONS
+
         manager = initialize_global_var_manager()  # 加载 OCR 模型，需要几秒
         manager.set_value('gto_setting', {})  # 还没有 GTO 设置
+        manager.set_value('table_switch_conditions', DEFAULT_TABLE_SWITCH_CONDITIONS)  # 还没有换桌设置
         _initialized = True
         logger.info(f"[Recognition] 识别环境已初始化：resources={resource_dir}, work_dir={work_dir}")
