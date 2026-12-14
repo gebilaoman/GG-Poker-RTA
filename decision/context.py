@@ -158,7 +158,7 @@ def context_from_result(result: Dict[str, Any], trace_id: str = "") -> Optional[
         game_id=str(result.get("game_id") or ""),
         street=street,
         hero_position=detail.get("hero_player_position_flag") or "",
-        hole_cards=_cards(inner.get("hero_hands")),
+        hole_cards=_cards(inner.get("hero_hands")) if len(inner.get("hero_hands") or []) == 2 else "",
         board=_cards(inner.get("community_cards")),
         actions=actions,
         seated_positions=tuple(inner.get("init_active_players_position_flag") or ()),

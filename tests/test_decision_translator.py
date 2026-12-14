@@ -1,0 +1,107 @@
+import pytest
+
+from decision.context import context_from_result
+from decision.fallback import FallbackReason
+from decision.translator import TranslateError, preflop_request
+from decision_samples import BLINDS, act, player, result, six_max
+
+
+def request(r, **kw):
+    return preflop_request(context_from_result(r), **kw)
+
+
+def reason(r):
+    with pytest.raises(TranslateError) as e:
+        request(r)
+    return e.value.reason
+
+
+def test_open_raise_spot():
+    req = request(six_max("MP", BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5)]))
+    assert req == {
+        "hole_cards": "Qc3h",
+        "positions": {"hero": "MP"},
+        "preflop_pack": "6max",
+        "preflop_actions": [
+            {"position": "SB", "action": "small blind", "amount": 0.5},
+            {"position": "BB", "action": "big blind", "amount": 1.0},
+            {"position": "UTG", "action": "raise", "amount": 3.0},
+        ],
+    }
+
+
+def test_amounts_become_increments():
+    # SB 跟注（增量 0.5）后 BB 加注到 4（增量 3），回到 SB；call 金额已经是增量
+    history = BLINDS + [act(p, "fold", 0, 100, 1.5) for p in ("UTG", "MP", "CO", "BTN")] + [
+        act("SB", "call", 0.5, 99.0, 2.0), act("BB", "raise", 4.0, 96.0, 5.0)]
+    req = request(six_max("SB", history))
+    assert req["preflop_actions"][-2:] == [
+        {"position": "SB", "action": "call", "amount": 0.5},
+        {"position": "BB", "action": "raise", "amount": 3.0},
+    ]
+
+
+def test_empty_seats_fold_in_order():
+    # 4 人桌：MP、CO 空座
+    players = [player(f, 100, 100) for f in ("SB", "BB", "UTG", "BTN")]
+    history = BLINDS + [act("UTG", "raise", 2.5, 97.5, 4.0)]
+    req = request(result("BTN", history, players))
+    assert [(a["position"], a["action"]) for a in req["preflop_actions"]] == [
+        ("SB", "small blind"), ("BB", "big blind"), ("UTG", "raise"), ("MP", "fold"), ("CO", "fold")]
+
+
+def test_short_stack_uses_40bb_pack():
+    blinds = [act("SB", "blind", 0.5, 44.5, 0.5), act("BB", "blind", 1.0, 44.0, 1.5)]
+    assert request(six_max("UTG", blinds, stack=45))["preflop_pack"] == "6max_RC_40bb"
+    assert request(six_max("UTG", blinds, stack=45), short_threshold_bb=40)["preflop_pack"] == "6max"
+
+
+def test_allin_over_bet_is_raise_with_flag():
+    history = BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5), act("MP", "all_in", 20.0, 0.0, 24.5,
+                                                                   original="legal allin")]
+    players = [player(f, 100, 100) for f in ("SB", "BB", "UTG", "CO", "BTN")] + [player("MP", 20, 0)]
+    req = request(result("CO", history, players))
+    assert req["preflop_actions"][-1] == {"position": "MP", "action": "raise", "amount": 20.0, "allin": True}
+
+
+def test_short_allin_under_bet_is_call_with_flag():
+    history = BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5), act("MP", "all_in", 2.0, 0.0, 6.5,
+                                                                   original="illegal allin")]
+    players = [player(f, 100, 100) for f in ("SB", "BB", "UTG", "CO", "BTN")] + [player("MP", 2, 0)]
+    req = request(result("CO", history, players))
+    assert req["preflop_actions"][-1] == {"position": "MP", "action": "call", "amount": 2.0, "allin": True}
+
+
+def test_raise_below_min_raise_fails():
+    # UTG 到 3 之后，MP "加注到 3.5"，最小加注是 5
+    history = BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5), act("MP", "raise", 3.5, 96.5, 8.0)]
+    assert reason(six_max("CO", history)) == FallbackReason.LOCAL_VALIDATION_FAILED
+
+
+def test_stack_mismatch_fails():
+    history = BLINDS + [act("UTG", "raise", 3.0, 95.0, 4.5)]  # 筹码少了 5，增量是 3
+    assert reason(six_max("MP", history)) == FallbackReason.LOCAL_VALIDATION_FAILED
+
+
+def test_pot_mismatch_fails():
+    history = BLINDS + [act("UTG", "raise", 3.0, 97.0, 6.0)]
+    assert reason(six_max("MP", history)) == FallbackReason.LOCAL_VALIDATION_FAILED
+
+
+def test_missing_action_before_hero_fails():
+    # BTN 入座但还没有行动记录，就轮到 SB
+    players = [player(f, 50, 50) for f in ("SB", "BB", "BTN")]
+    assert reason(result("SB", BLINDS, players)) == FallbackReason.LOCAL_VALIDATION_FAILED
+
+
+def test_everyone_folded_fails():
+    history = BLINDS + [act(p, "fold", 0, 100, 1.5) for p in ("UTG", "MP", "CO", "BTN", "SB")]
+    assert reason(six_max("BB", history)) == FallbackReason.LOCAL_VALIDATION_FAILED
+
+
+def test_straddle_heads_up_and_cards():
+    assert reason(six_max("MP", BLINDS + [act("UTG", "straddle", 2.0, 98.0, 3.5)])) == FallbackReason.STRADDLE
+    players = [player(f, 100, 100) for f in ("SB", "BB")]
+    assert reason(result("SB", BLINDS[:1], players)) == FallbackReason.HEADS_UP_TABLE
+    assert reason(six_max("UTG", BLINDS, hands=("Qc",))) == FallbackReason.NO_HERO_CARDS
+    assert reason(six_max("UTG", BLINDS, street="flop")) == FallbackReason.UNSUPPORTED_STREET
