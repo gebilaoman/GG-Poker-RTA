@@ -3,8 +3,8 @@
 错误分类（见 pokerai 文档「错误」）：
 - 400 / 422 输入不合法          → API_400
 - 401 / 403 缺少或无效的 Key    → API_AUTH
-- 404 没有这个局面的数据        → CACHE_MISS
-- 429 quota_exceeded            → API_QUOTA
+- 404 / 409 / 410 没有数据、缓存已变化、token 过期 → CACHE_MISS
+- 402、429 *quota_exceeded      → API_QUOTA
 - 429 其他（求解器忙）/ 5xx     → API_BUSY
 - 超时                          → API_TIMEOUT
 
@@ -23,7 +23,7 @@ from decision.fallback import FallbackReason
 
 logger = logging.getLogger(__name__)
 
-QUOTA_ERRORS = ("quota_exceeded", "solve_quota_exceeded")
+QUOTA_ERRORS = ("quota_exceeded", "solve_quota_exceeded", "cache_quota_exceeded")
 RETRY_DELAYS_S = (1.0, 2.0)
 
 
@@ -41,8 +41,10 @@ def classify(status: int, body: Dict[str, Any]) -> FallbackReason:
         return FallbackReason.API_400
     if status in (401, 403):
         return FallbackReason.API_AUTH
-    if status == 404:
+    if status in (404, 409, 410):
         return FallbackReason.CACHE_MISS
+    if status == 402:
+        return FallbackReason.API_QUOTA
     if status == 429:
         return FallbackReason.API_QUOTA if error in QUOTA_ERRORS else FallbackReason.API_BUSY
     if status >= 500:
@@ -64,6 +66,12 @@ class PokeraiClient:
 
     def post(self, path: str, body: Dict[str, Any], timeout_s: float, retry: bool = False) -> Dict[str, Any]:
         """发 POST 请求，返回 JSON。失败抛 ApiError。timeout_s 是包括重试在内的总时间。"""
+        return self._request("POST", path, timeout_s, retry, json=body)
+
+    def get(self, path: str, params: Dict[str, Any], timeout_s: float, retry: bool = True) -> Dict[str, Any]:
+        return self._request("GET", path, timeout_s, retry, params=params)
+
+    def _request(self, method: str, path: str, timeout_s: float, retry: bool, **kwargs: Any) -> Dict[str, Any]:
         if not self._api_key:
             raise ApiError(FallbackReason.NO_API_KEY)
         url = self._base_url + path
@@ -76,7 +84,7 @@ class PokeraiClient:
                 raise ApiError(FallbackReason.API_TIMEOUT, detail=f"{timeout_s}s")
             start = time.monotonic()
             try:
-                resp = self._session.post(url, json=body, headers=headers, timeout=remaining)
+                resp = self._session.request(method, url, headers=headers, timeout=remaining, **kwargs)
             except requests.exceptions.Timeout:
                 raise ApiError(FallbackReason.API_TIMEOUT, detail=f"{timeout_s}s")
             except requests.exceptions.RequestException as e:
@@ -107,9 +115,10 @@ class PokeraiClient:
             raise ApiError(reason, resp.status_code, detail)
 
     def _log_quota(self, path: str, data: Dict[str, Any], elapsed_ms: float) -> None:
-        quota = data.get("quota")
+        quota = data.get("quota") or data.get("cache_quota")
         if isinstance(quota, dict):
             self.last_quota = quota
-            logger.info(f"[pokerai] {path} 200 ({elapsed_ms:.0f}ms) 配额 {quota.get('used')}/{quota.get('limit')}")
+            kind = "配额" if "quota" in data else "cache 配额"
+            logger.info(f"[pokerai] {path} 200 ({elapsed_ms:.0f}ms) {kind} {quota.get('used')}/{quota.get('limit')}")
         else:
             logger.info(f"[pokerai] {path} 200 ({elapsed_ms:.0f}ms)")

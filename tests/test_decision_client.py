@@ -24,8 +24,9 @@ class FakeSession:
         self.responses = list(responses)
         self.calls = []
 
-    def post(self, url, json, headers, timeout):
-        self.calls.append({"url": url, "json": json, "headers": headers, "timeout": timeout})
+    def request(self, method, url, headers, timeout, json=None, params=None):
+        self.calls.append({"method": method, "url": url, "json": json, "params": params,
+                           "headers": headers, "timeout": timeout})
         r = self.responses.pop(0)
         if isinstance(r, Exception):
             raise r
@@ -65,6 +66,9 @@ def test_no_key_does_not_send():
     (400, {"error": "invalid_actions"}, FallbackReason.API_400),
     (401, {"error": "missing_api_key"}, FallbackReason.API_AUTH),
     (404, {"error": "no_solution"}, FallbackReason.CACHE_MISS),
+    (410, {"error": "cache_token_expired"}, FallbackReason.CACHE_MISS),
+    (402, {"error": "cache_quota_exceeded"}, FallbackReason.API_QUOTA),
+    (429, {"error": "cache_quota_exceeded"}, FallbackReason.API_QUOTA),
     (429, {"error": "quota_exceeded"}, FallbackReason.API_QUOTA),
     (429, {"error": "busy"}, FallbackReason.API_BUSY),
     (502, ValueError("not json"), FallbackReason.API_BUSY),
@@ -107,3 +111,11 @@ def test_retry_stops_at_deadline():
         c.post("/x", {}, timeout_s=0.5, retry=True)  # 第一次退避 1s 超过总时间
     assert e.value.reason == FallbackReason.API_BUSY
     assert len(s.calls) == 1
+
+
+def test_get_sends_params_and_records_cache_quota():
+    c, s = make(FakeResponse(200, {"items": []}), FakeResponse(200, {"cache_quota": {"used": 1, "limit": 2000}}))
+    assert c.get("/v1/gto/postflop/cache/coverage", {"board": "2c2d2h"}, timeout_s=4) == {"items": []}
+    assert s.calls[0]["method"] == "GET" and s.calls[0]["params"] == {"board": "2c2d2h"}
+    c.post("/v1/gto/postflop/cache/query", {}, timeout_s=4)
+    assert c.last_quota == {"used": 1, "limit": 2000}
