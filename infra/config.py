@@ -28,6 +28,7 @@ class PokeraiConfig:
     api_key: str = ""
     base_url: str = "https://pokerai.bet"
     decision_timeout_s: float = 4.0
+    postflop_timeout_s: float = 12.0
     pack_40bb_threshold_bb: float = 60.0
 
 
