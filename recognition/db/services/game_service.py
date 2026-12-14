@@ -11,8 +11,8 @@ from recognition.util.logger import setup_logger
 logger = setup_logger(__name__)
 
 # DB 写入开关：环境变量 GAME_DATA_USE_DB=1 时同时写入 MySQL
-_use_db_flag = str(os.getenv("GAME_DATA_USE_DB", "1")).strip().lower()
-_use_db = _use_db_flag not in {"0", "false", "no", ""}
+# 不使用数据库：牌局数据只写 JSON 文件（识别工作目录下的 data/）
+_use_db = False
 
 def _get_data_dir():
     """获取数据存储根目录（基于 upload_directory）"""

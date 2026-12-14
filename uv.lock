@@ -312,6 +312,7 @@ dependencies = [
     { name = "onnxruntime", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "opencv-python-headless", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "pillow", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
+    { name = "pokereval", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "pydantic", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "pyside6-essentials", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
     { name = "pywinctl", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'" },
@@ -333,6 +334,7 @@ requires-dist = [
     { name = "onnxruntime", specifier = "==1.23.2" },
     { name = "opencv-python-headless", specifier = "==4.11.0.86" },
     { name = "pillow", specifier = "==12.1.0" },
+    { name = "pokereval", specifier = "==0.2.0" },
     { name = "pydantic", specifier = "~=2.12.3" },
     { name = "pyside6-essentials", specifier = ">=6.7,<7" },
     { name = "pywinctl", specifier = "~=0.4.1" },
@@ -797,6 +799,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/bf/db/7fc19e6f2dc92a966727031389fc2e08b558f0f25eb7403c1119ad4713cd/pluggy-1.7.0.tar.gz", hash = "sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8", size = 123304, upload-time = "2026-10-15T09:50:58.343Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl", hash = "sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec", size = 27082, upload-time = "2026-10-15T09:50:56.808Z" },
+]
+
+[[package]]
+name = "pokereval"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ed/4f/987a9edbad5b35eb7a6eede7834e39c4605e2f29bcae0e212545fbcb8a90/pokereval-0.2.0.tar.gz", hash = "sha256:b85ab5cc10f9392da474b5538803ea1a89ff41a02c231f498497b3bba95f2e3a", size = 568797, upload-time = "2019-11-17T23:23:44.212Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/5a/b20017b8963dcc1e8a38cd74a832266ed6ea0f215d3903218358dfcc0327/pokereval-0.2.0-py3-none-any.whl", hash = "sha256:cbcdac21a2cbd329998c2ab39cd2e30ad4ec4215c1bf7e0ff2ff017c076472f4", size = 573810, upload-time = "2019-11-17T23:22:54.01Z" },
 ]
 
 [[package]]
