@@ -20,6 +20,7 @@ from capture.capture_service import CaptureService
 from capture.models import WindowConfig, WindowInfo
 from capture.setting_service import SettingService
 from capture.window_config_builder import build_window_configs, reset_windows, update_all_auto_service
+from decision.provider import PokeraiDecisionProvider
 from engine.bus import (
     CheckPermissions,
     Command,
@@ -90,6 +91,7 @@ class Engine:
             emit=self._emit,
             capture_interval_ms=config.capture.interval_ms,
             debug=config.capture.debug,
+            decision_provider=PokeraiDecisionProvider(config.pokerai),
         )
         self._load_pad_mapping = load_pad_mapping or self._load_pad_mapping_from_api
         self._resize_window = resize_window

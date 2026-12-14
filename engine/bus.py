@@ -82,7 +82,26 @@ class LogLine:
     at: float
 
 
-Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, WorkerStatus, LogLine]
+@dataclass(frozen=True)
+class DecisionMade:
+    """hero 回合的一次决策结果。"""
+
+    trace_id: str
+    game_id: str
+    street: str
+    hero_position: str
+    hole_cards: str
+    board: str
+    action: str
+    amount_bb: float | None
+    allin: bool
+    source: str  # pokerai / fallback
+    fallback_reason: str | None
+    detail: str
+    at: float
+
+
+Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, WorkerStatus, LogLine, DecisionMade]
 
 
 # ---------- 界面 → 引擎 ----------

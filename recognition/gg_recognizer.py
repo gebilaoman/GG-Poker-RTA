@@ -3,7 +3,7 @@
 - compare：区域比较器（recognition.gg.compare_images_direct）。
 - create_game：GGGame，保存一张牌桌的牌局状态。
 - process：process_and_save_file_v3，保存截图、识别、更新牌局、整理结果。
-  GTO 后处理（同伴、KPI、请求决策）还没有接入，use_gto_analyze=False。
+  use_gto_analyze=False：决策不在这里请求，截图循环拿到结果后交给 decision。
 """
 
 from __future__ import annotations

@@ -22,7 +22,9 @@ from capture.capture_state import CaptureState
 from capture.models import WindowInfo
 from capture.setting_service import SettingService
 from capture.window_config_filter import split_configs_by_live_window_titles
-from engine.bus import CaptureStatus, Message
+from decision.context import context_from_result
+from decision.provider import DecisionProvider
+from engine.bus import CaptureStatus, DecisionMade, Message
 from screen.manager import get_worker_manager
 from infra.trace_logger import TraceLogger
 from recognition import Recognizer, create_recognizer
@@ -51,6 +53,7 @@ class CaptureService:
         recognizer: Optional[Recognizer] = None,
         capture_interval_ms: int = CAPTURE_INTERVAL_MS,
         debug: bool = False,
+        decision_provider: Optional[DecisionProvider] = None,
     ):
         self.capture_states: Dict[str, CaptureState] = {}  # 使用 trace_id 作为键
         self.setting_service = setting_service or SettingService()
@@ -58,6 +61,8 @@ class CaptureService:
         self._vmos_mapping: Dict[str, str] = {}
         self._emit = emit or (lambda message: None)
         self._recognizer: Recognizer = recognizer or create_recognizer()
+        # 为 None 时不做决策
+        self._decision_provider = decision_provider
         self.capture_interval_ms = capture_interval_ms
         # config.toml [capture] debug：打开后所有窗口都按调试模式捕获
         self.debug = debug
@@ -841,12 +846,37 @@ class CaptureService:
                     f"(duplicate={result_json.get('duplicate', False)})"
                 )
 
+            self._request_decision(state, result_json)
+
         except Exception as e:
             trace_logger.error(f"[{trace_id}] 本地图片处理出错: {str(e)}")
             import traceback
             trace_logger.error(f"[{trace_id}] 错误详情:\n{traceback.format_exc()}")
         finally:
             TraceLogger.current_trace_id.reset(ctx_token)
+
+    # ---------- 决策 ----------
+
+    def _request_decision(self, state: CaptureState, result_json: Dict) -> None:
+        """hero 回合时在后台线程请求决策，不阻塞截图循环。同一个决策点只请求一次。"""
+        if self._decision_provider is None or result_json.get('duplicate'):
+            return
+        ctx = context_from_result(result_json, trace_id=state.trace_id)
+        if ctx is None or ctx.decision_key == state.last_decision_key:
+            return
+        state.last_decision_key = ctx.decision_key
+
+        async def run() -> None:
+            decision = await asyncio.to_thread(self._decision_provider.decide, ctx)
+            self._emit(DecisionMade(
+                trace_id=ctx.trace_id, game_id=ctx.game_id, street=ctx.street,
+                hero_position=ctx.hero_position, hole_cards=ctx.hole_cards, board=ctx.board,
+                action=decision.action, amount_bb=decision.amount_bb, allin=decision.allin,
+                source=decision.source, fallback_reason=decision.fallback_reason,
+                detail=decision.detail, at=time.time(),
+            ))
+
+        state.decision_task = asyncio.create_task(run())
 
     # ---------- 界面消息 ----------
 
