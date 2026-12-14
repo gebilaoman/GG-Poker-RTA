@@ -2,9 +2,12 @@ import pytest
 
 from decision.context import context_from_result
 from decision.fallback import FallbackReason
+from decision.hand_cache import HandCache
 from decision.postflop import classify_spot, flop_tree_request, node_path, real_amount, street_start_pot
+from decision.provider import PokeraiDecisionProvider
 from decision.translator import TranslateError
 from decision_samples import BLINDS, act, six_max
+from infra.config import PokeraiConfig
 
 FOLDS = lambda *ps: [act(p, "fold", 0, 100, None) for p in ps]  # noqa: E731
 
@@ -20,6 +23,7 @@ NODES = [{"node": n, "is_hero": h, "token": f"tok:{n}"} for n, h in [
     ("root/BET_2/RAISE_8", False), ("root/BET_4/RAISE_12", False),
     ("root/CHECK/BET_2/RAISE_8", True), ("root/CHECK/BET_4/RAISE_12", True), ("root/CHECK/BET_4/RAISE_20", True),
 ]]
+TREE = {"pot": 7.5, "effective_stack": 97, "nodes": NODES, "quota": {"used": 1, "limit": 100}}
 
 
 def flop_ctx(hero="BTN", flop=(), pre=SRP_PRE, **kw):
@@ -101,3 +105,72 @@ def test_real_amount_uses_table_pot():
     assert real_amount(flop_ctx(flop=[flop_act("UTG", "check", 0)]), 0.5) == pytest.approx(3.75)
     # 对手下注 2.5，hero 加注 0.5：跟注后底池 7.5+2.5+2.5=12.5 → 加注到 2.5+6.25
     assert real_amount(flop_ctx(flop=[flop_act("UTG", "raise", 2.5)]), 0.5) == pytest.approx(8.75)
+
+
+def test_hand_cache_fetches_once_and_skips_errors():
+    cache, calls = HandCache(max_items=2), []
+
+    def fetch():
+        calls.append(1)
+        return {"n": len(calls)}
+
+    k = HandCache.key("1", {"a": 1})
+    assert cache.get_or_fetch(k, fetch) == {"n": 1}
+    assert cache.get_or_fetch(k, fetch) == {"n": 1}
+    with pytest.raises(RuntimeError):
+        cache.get_or_fetch(HandCache.key("2", {}), lambda: (_ for _ in ()).throw(RuntimeError()))
+    assert len(cache) == 1
+    cache.get_or_fetch(HandCache.key("3", {}), fetch)
+    cache.get_or_fetch(HandCache.key("4", {}), fetch)
+    assert len(cache) == 2
+
+
+class FlopClient:
+    def __init__(self, strategy):
+        self.strategy = strategy
+        self.calls = []
+
+    def post(self, path, body, timeout_s, retry=False):
+        self.calls.append((path, body, retry))
+        if path.endswith("/tree"):
+            return TREE
+        return {"node": body["node"], "is_hero": True, "strategy": self.strategy}
+
+
+def test_provider_flop_fetches_tree_once_per_hand():
+    client = FlopClient([{"action": "bet", "frequency": 1, "amount_bb": 4, "sizing_pot": 0.5333}])
+    p = PokeraiDecisionProvider(PokeraiConfig(api_key="gto_test_key"), client=client)
+    d = p.decide(flop_ctx(flop=[flop_act("UTG", "check", 0)]))
+    assert (d.source, d.action, d.amount_bb, d.detail) == ("pokerai", "bet", 4.0, "SRP root/CHECK")
+    p.decide(flop_ctx(flop=[flop_act("UTG", "check", 0)]))
+    paths = [c[0] for c in client.calls]
+    assert paths.count("/v1/gto/flop/tree") == 1
+    assert paths.count("/v1/gto/flop/node") == 2
+    node_call = client.calls[1]
+    assert node_call[1] == {"node": "tok:root/CHECK", "hole_cards": "9s9d"} and node_call[2] is True
+
+
+def test_provider_flop_multiway_falls_back_without_request():
+    client = FlopClient([])
+    pre = BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5)] + FOLDS("MP", "CO") + [
+        act("BTN", "call", 3.0, 97.0, 7.5), act("SB", "call", 2.5, 97.0, 10.0)] + FOLDS("BB")
+    d = PokeraiDecisionProvider(PokeraiConfig(api_key="k"), client=client).decide(flop_ctx(pre=pre))
+    assert d.fallback_reason == "MULTIWAY"
+    assert client.calls == []
+
+
+def test_tree_404_is_cached_per_hand():
+    from decision.client import ApiError
+
+    class MissClient:
+        calls = 0
+
+        def post(self, path, body, timeout_s, retry=False):
+            MissClient.calls += 1
+            raise ApiError(FallbackReason.CACHE_MISS, 404, "no_solution")
+
+    p = PokeraiDecisionProvider(PokeraiConfig(api_key="k"), client=MissClient())
+    ctx = flop_ctx(flop=[flop_act("UTG", "check", 0)])
+    assert p.decide(ctx).fallback_reason == "CACHE_MISS"
+    assert p.decide(ctx).fallback_reason == "CACHE_MISS"
+    assert MissClient.calls == 1
