@@ -48,6 +48,10 @@ class CaptureState:
         # 识别用的 game 对象，在 start_capture 时创建
         self.game = None
 
+        # 决策：同一个决策点（牌局、街、行动条数）只请求一次
+        self.last_decision_key = None
+        self.decision_task = None
+
     def window_changed(self, window_info: WindowInfo) -> bool:
         """检查窗口位置或大小是否发生变化"""
         current_position = (

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from engine.bus import (
     CaptureStatus,
+    DecisionMade,
     CheckPermissions,
     Command,
     ConfigsChanged,
@@ -58,7 +59,23 @@ from engine.bus import (
 DRAIN_INTERVAL_MS = 50
 LOG_MAX_LINES = 2000
 
-COLUMNS = ["别名", "窗口标题", "位置", "尺寸", "模式", "状态", ""]
+COLUMNS = ["别名", "窗口标题", "位置", "尺寸", "模式", "状态", "建议", ""]
+
+ACTION_NAMES = {"fold": "弃牌", "check": "过牌", "call": "跟注", "bet": "下注", "raise": "加注"}
+
+
+def decision_text(m: DecisionMade) -> str:
+    """例如：preflop MP AhKh → 加注到 9BB；兜底时写出原因。"""
+    action = ACTION_NAMES.get(m.action, m.action)
+    if m.amount_bb is not None:
+        action += f"到 {m.amount_bb:g}BB"
+    if m.allin:
+        action += "（全下）"
+    cards = m.hole_cards + (f" | {m.board}" if m.board else "")
+    text = f"{m.street} {m.hero_position} {cards} → {action}"
+    if m.source == "fallback":
+        text += f"（兜底：{m.fallback_reason}）"
+    return text
 
 
 def _placeholder_box(title: str, text: str) -> QGroupBox:
@@ -86,6 +103,7 @@ class MainWindow(QMainWindow):
         self._messages = messages
         self._configs: list[ConfigView] = []
         self._running: dict[str, CaptureStatus] = {}  # trace_id → 正在捕获的状态
+        self._decisions: dict[str, DecisionMade] = {}  # trace_id → 最近一次决策
         self._searching = False  # 查找期间禁用"查找窗口"
 
         self.setWindowTitle("GV VMOS 助手")
@@ -238,6 +256,9 @@ class MainWindow(QMainWindow):
             self._on_worker_status(message)
         elif isinstance(message, LogLine):
             self._append_log(message)
+        elif isinstance(message, DecisionMade):
+            self._decisions[message.trace_id] = message
+            self._fill_table()
 
     def _on_windows_found(self, message: WindowsFound) -> None:
         self._searching = False
@@ -273,6 +294,7 @@ class MainWindow(QMainWindow):
                 f"{w.width}×{w.height}",
                 "自动执行" if config.is_auto_service else "仅建议",
                 "● 运行中" if running else "未运行",
+                decision_text(self._decisions[config.trace_id]) if config.trace_id in self._decisions else "",
             ]
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)

@@ -214,3 +214,56 @@ def test_local_images_are_processed_in_name_order(data_dir, wm, tmp_path):
     assert state.comparison_count == 3
     assert state.send_count == 2  # a（首帧）、b（变化）；c 和 b 相同
     assert len(recognizer.processed) == 2
+
+
+# ---------- 决策 ----------
+
+class HeroTurnRecognizer(PlaceholderRecognizer):
+    """每一帧都返回同一个 hero 回合；第三帧多一条行动记录（新的决策点）。"""
+
+    def __init__(self):
+        self.count = 0
+
+    def process(self, game, file_binary, file_base_name, user_name, file_ext, trace_alias):
+        from decision_samples import BLINDS, act, six_max
+
+        self.count += 1
+        history = list(BLINDS)
+        if self.count >= 3:
+            history.append(act("UTG", "fold", 0, 100, 1.5))
+        return six_max("MP" if self.count >= 3 else "UTG", history)
+
+
+class RecordingProvider:
+    def __init__(self):
+        self.contexts = []
+
+    def decide(self, ctx):
+        from decision.context import Decision
+
+        self.contexts.append(ctx)
+        return Decision(action="raise", amount_bb=3.0)
+
+
+def test_hero_turn_requests_decision_once_per_spot(data_dir, wm, tmp_path):
+    from engine.bus import DecisionMade
+
+    source = tmp_path / "frames"
+    source.mkdir()
+    for i, color in enumerate([(0, 0, 0), (1, 1, 1), (2, 2, 2)]):
+        Image.new("RGB", (52, 93), color).save(source / f"{i}.png")
+    provider, emitted = RecordingProvider(), []
+    service = CaptureService(setting_service=SettingService(), screen=FakeScreen(), emit=emitted.append,
+                             recognizer=HeroTurnRecognizer(), capture_interval_ms=10,
+                             decision_provider=provider)
+
+    async def run():
+        await service.start_capture("local", trace_id="t1", is_local=True, local_source=str(source))
+        state = service.get_capture_state("t1")
+        await _run_until(service, "t1", lambda: not state.is_capturing)
+        await _run_until(service, "t1", lambda: len([m for m in emitted if isinstance(m, DecisionMade)]) == 2)
+
+    asyncio.run(run())
+    assert [(c.hero_position, len(c.actions)) for c in provider.contexts] == [("UTG", 2), ("MP", 3)]
+    made = [m for m in emitted if isinstance(m, DecisionMade)]
+    assert (made[0].trace_id, made[0].action, made[0].amount_bb, made[0].source) == ("t1", "raise", 3.0, "pokerai")
