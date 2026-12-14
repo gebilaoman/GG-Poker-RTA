@@ -5,11 +5,17 @@ description = "VMOS 单桌助手（v1）"
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "PySide6-Essentials>=6.7,<7",
+    "cnocr==2.3.2.2",
+    "cnstd==1.2.6.1",
     "mss~=10.0.0",
-    "pillow~=11.1.0",
+    "numpy==2.3.5",
+    "onnxruntime==1.23.2",
+    "opencv-python-headless==4.11.0.86",
+    "pillow==12.1.0",
     "pydantic~=2.12.3",
     "pywinctl~=0.4.1",
     "requests~=2.32.3",
+    "scikit-image==0.26.0",
 ]
 
 [dependency-groups]
@@ -18,6 +24,20 @@ dev = [
 ]
 
 [tool.uv]
+# 只在 Apple Silicon 的 macOS 上运行（窗口操作依赖 AppleScript；识别依赖的 torch 没有 Intel Mac 的新版安装包）
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+# 识别结果和这些库的版本有关（OCR 模型推理、图像处理）。固定到已验证过的版本，升级前先用 tools.replay 回放比较。
+constraint-dependencies = [
+    "torch==2.9.1",
+    "torchvision==0.24.1",
+    "torchmetrics==1.8.2",
+    "pytorch-lightning==2.6.0",
+    "onnx==1.20.0",
+    "rapidocr==3.4.5",
+    "scipy==1.16.3",
+    "shapely==2.1.2",
+    "ultralytics==8.3.244",
+]
 # 应用项目，不打成 Python 包；入口是根目录的 main.py
 package = false
 
