@@ -16,7 +16,7 @@ from typing import Optional, Protocol
 from decision.client import ApiError, PokeraiClient
 from decision.context import Decision, DecisionContext
 from decision.fallback import FallbackReason, fallback_decision
-from decision.selector import select
+from decision.selector import fit_amount, select
 from decision.translator import TranslateError, preflop_request
 from infra.config import PokeraiConfig
 
@@ -63,4 +63,5 @@ class PokeraiDecisionProvider:
         decision = select(data.get("strategy") or [])
         if decision is None:
             return fallback_decision(ctx, FallbackReason.EMPTY_STRATEGY)
-        return dataclasses.replace(decision, detail=f"{data.get('situation', '')} {body['preflop_pack']}".strip())
+        decision = dataclasses.replace(decision, detail=f"{data.get('situation', '')} {body['preflop_pack']}".strip())
+        return fit_amount(decision, ctx.min_raise_to_bb, ctx.max_raise_to_bb)

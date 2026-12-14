@@ -80,3 +80,25 @@ def test_empty_strategy_and_postflop_fall_back():
 def test_unexpected_error_falls_back():
     d = provider(FakeClient(error=RuntimeError("boom"))).decide(ctx())
     assert d.fallback_reason == "API_ERROR"
+
+
+def test_amount_is_raised_to_min_raise():
+    # UTG 开局到 10，图表给的 3bet 是 9，小于最小加注 19
+    history = BLINDS + [act("UTG", "raise", 10.0, 90.0, 11.5)]
+    client = FakeClient({"situation": "Raise", "strategy": [{"action": "raise", "frequency": 1, "amount_bb": 9}]})
+    d = provider(client).decide(ctx(history=history))
+    assert (d.action, d.amount_bb, d.allin) == ("raise", 19.0, False)
+    assert "金额 9 → 19" in d.detail
+
+
+def test_amount_over_stack_becomes_allin():
+    blinds = [act("SB", "blind", 0.5, 19.5, 0.5), act("BB", "blind", 1.0, 19.0, 1.5)]
+    client = FakeClient({"strategy": [{"action": "raise", "frequency": 1, "amount_bb": 25}]})
+    d = provider(client).decide(ctx(hero="UTG", history=blinds, stack=20))
+    assert (d.amount_bb, d.allin) == (20.0, True)
+
+
+def test_min_and_max_raise_to():
+    c = ctx(hero="BB", history=BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5), act("MP", "raise", 9.0, 91.0, 13.5)])
+    assert c.min_raise_to_bb == 15.0
+    assert c.max_raise_to_bb == 101.0  # 已投入 1 + 剩余 100（六人桌样本筹码都按 100 计）

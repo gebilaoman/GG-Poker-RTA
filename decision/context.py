@@ -53,6 +53,29 @@ class DecisionContext:
         return max(0.0, current_bet - committed.get(self.hero_position, 0.0))
 
     @property
+    def min_raise_to_bb(self) -> float:
+        """本街最小加注到的总额：当前注额 + 本街最大加注幅度（至少 1BB）。"""
+        committed: Dict[str, float] = {}
+        current_bet = 0.0
+        raise_size = 1.0
+        for a in self.street_actions():
+            total = commit_total(a, committed.get(a.position, 0.0))
+            committed[a.position] = total
+            if total > current_bet:
+                raise_size = max(raise_size, total - current_bet)
+                current_bet = total
+        return current_bet + raise_size
+
+    @property
+    def max_raise_to_bb(self) -> Optional[float]:
+        """hero 全下时本街累计的总额。识别不到筹码时返回 None。"""
+        stack = self.stacks_bb.get(self.hero_position)
+        if stack is None or stack >= 999:
+            return None
+        committed, _ = street_commitments(self.street_actions())
+        return committed.get(self.hero_position, 0.0) + stack
+
+    @property
     def can_check(self) -> bool:
         return self.to_call_bb <= 1e-9
 
