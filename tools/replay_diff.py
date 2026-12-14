@@ -10,7 +10,7 @@ import sys
 
 # 每次运行都会变的字段：只比较“有没有”，不比较值
 VOLATILE = {"elapsed_time", "create_time", "update_time", "timestamp", "game_id", "base_name",
-            "file_name", "base_file_path", "duration", "process_time"}
+            "file_name", "base_file_path", "duration", "process_time", "batch_num"}
 
 
 import re
@@ -20,10 +20,13 @@ _TIME_TEXT = re.compile(r"\d+(\.\d+)?\s*ms")
 
 def _is_volatile(k):
     k = str(k)
-    return k in VOLATILE or k.endswith(("_timestamp", "_time")) or "hash" in k
+    return k in VOLATILE or k == "id" or k.endswith(("_timestamp", "_time")) or "hash" in k
 
 
 def normalize(v, ids):
+    if isinstance(v, str) and v.startswith("Traceback (most recent call last)"):
+        # 文件路径因代码位置不同而不同，只比较最后一行（异常类型和信息）
+        return "Traceback ... " + v.strip().splitlines()[-1].replace("recognition.", "")
     if isinstance(v, str) and "耗时" in v:
         return _TIME_TEXT.sub("<ms>", v)
     if isinstance(v, dict):
@@ -32,6 +35,8 @@ def normalize(v, ids):
             if _is_volatile(k):
                 if k == "game_id" and x is not None:
                     out[k] = ids.setdefault(str(x), f"G{len(ids)}")  # game_id 按出现顺序编号
+                elif k == "id" and x is not None:
+                    out[k] = ids.setdefault(f"id:{x}", f"I{len(ids)}")  # 进程内计数的 id，按出现顺序编号
                 else:
                     out[k] = "<volatile>" if x is not None else None
             else:
