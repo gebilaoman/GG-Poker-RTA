@@ -111,11 +111,12 @@ def _first_raise_index(actions: Sequence[ActionRecord]) -> int:
     return len(actions)
 
 
-def street_start_pot(ctx: DecisionContext) -> float:
-    """本街开始时的底池：之前各街投入之和。"""
+def street_start_pot(ctx: DecisionContext, street: Optional[str] = None) -> float:
+    """某条街（默认当前街）开始时的底池：之前各街投入之和。"""
+    target = street or ctx.street
     pot = 0.0
     for street in ("preflop", "flop", "turn", "river"):
-        if street == ctx.street:
+        if street == target:
             break
         committed, _ = street_commitments([a for a in ctx.actions if a.street == street])
         pot += sum(committed.values())
@@ -191,12 +192,29 @@ def node_path(ctx: DecisionContext, nodes: Sequence[Dict[str, Any]], tree_pot: f
     return path
 
 
-def _sizing(total: float, facing: float, pot_before: float) -> float:
-    """下注到 total 的尺度。pot_before 是这次下注前的底池（含本街已投入）。"""
+def _sizing(total: float, facing: float, pot_before: float, own: float = 0.0) -> float:
+    """下注 / 加注到 total 的尺度。pot_before 是这次行动前的底池（含本街已投入），
+    own 是行动者本街已投入。"""
     if facing <= 0:
         return total / pot_before if pot_before > 0 else 0.0
-    pot_after_call = pot_before + facing  # 加注者本街之前投入为 0，跟注额 = 对手注额
+    pot_after_call = pot_before + (facing - own)
     return (total - facing) / pot_after_call if pot_after_call > 0 else 0.0
+
+
+def action_sizing(ctx: DecisionContext, street: str, index: int) -> Tuple[str, float]:
+    """某条街第 index 条行动的类型（bet / raise）和牌桌尺度。"""
+    actions = [a for a in ctx.actions if a.street == street]
+    committed: Dict[str, float] = {}
+    current_bet = 0.0
+    for a in actions[:index]:
+        committed[a.position] = commit_total(a, committed.get(a.position, 0.0))
+        current_bet = max(current_bet, committed[a.position])
+    a = actions[index]
+    own = committed.get(a.position, 0.0)
+    total = commit_total(a, own)
+    pot_before = street_start_pot(ctx, street) + sum(committed.values())
+    kind = "bet" if current_bet <= 0 else "raise"
+    return kind, _sizing(total, current_bet, pot_before, own)
 
 
 def real_amount(ctx: DecisionContext, sizing_pot: float) -> float:

@@ -69,11 +69,11 @@ def test_validation_failure_does_not_call_api():
     assert client.calls == []
 
 
-def test_empty_strategy_and_postflop_fall_back():
+def test_empty_strategy_and_multiway_turn_fall_back():
     assert provider(FakeClient({"strategy": []})).decide(ctx()).fallback_reason == "EMPTY_STRATEGY"
     client = FakeClient({"strategy": STRATEGY})
     d = provider(client).decide(ctx(street="turn", board=("3H", "3C", "QC", "2D")))
-    assert d.fallback_reason == "UNSUPPORTED_STREET"
+    assert d.fallback_reason == "MULTIWAY"
     assert client.calls == []
 
 
