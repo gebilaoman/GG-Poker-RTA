@@ -1,6 +1,5 @@
 import json
 import time
-import threading
 
 from recognition.common.exception import DealerButtonException
 from recognition.error.error_response_util import build_normal_error_response
@@ -9,276 +8,12 @@ from recognition.gg.holem.response_util import ResponseUtil
 from recognition.gg.holem.poker_processor import PokerProcessor
 from recognition.kpi import calculate_poker_kpi
 from recognition.util.logger import setup_logger
-from recognition.util.feishu_util import FeishuUtil, FeishuEnvironment
 from recognition.context.context import context
 
 logger = setup_logger(__name__)
 
 # Hero 超时通知的阈值（秒）
-HERO_TIMEOUT_THRESHOLDS = [15, 25, 35]
 
-
-def check_hero_turn_timeout(game: GGGame):
-    """
-    检查 Hero 轮次是否超时，在 3s、15s、20s、25s、30s 时分别发送飞书通知
-
-    每次检查只发送当前应该触发的最大阈值的通知（避免一次发送多条）
-
-    不需要时，在 build_gg_result 中注释掉调用即可
-
-    Args:
-        game: GGGame 实例
-    """
-    # 检查是否是 Hero 的回合
-    if not game.is_hero_turn():
-        return
-
-    # 检查是否有开始时间
-    if not game.state.hero_turn_start_time:
-        return
-
-    # 计算已经过去的时间
-    elapsed_time = time.time() - game.state.hero_turn_start_time
-
-    # 找出当前应该触发的最大阈值（已经超过但尚未通知的）
-    threshold_to_notify = None
-    for threshold in sorted(HERO_TIMEOUT_THRESHOLDS, reverse=True):  # 从大到小检查
-        # 如果达到阈值且尚未通知
-        if elapsed_time >= threshold and threshold not in game.state.hero_turn_notified_at:
-            threshold_to_notify = threshold
-            break  # 找到最大的就退出
-
-    # 如果有需要通知的阈值
-    if threshold_to_notify:
-        # 记录已通知
-        game.state.hero_turn_notified_at.append(threshold_to_notify)
-
-        # 异步发送飞书通知（不阻塞主流程）
-        threading.Thread(
-            target=_send_hero_timeout_notification,
-            args=(game, threshold_to_notify, elapsed_time),
-            daemon=True
-        ).start()
-
-        logger.warning(f"Hero 行动超时 {threshold_to_notify}s，已触发飞书通知（实际耗时: {elapsed_time:.1f}s）")
-
-
-def _send_hero_timeout_notification(game: GGGame, threshold: int, elapsed_time: float):
-    """
-    发送 Hero 超时通知到飞书（在独立线程中执行）
-
-    Args:
-        game: GGGame 实例
-        threshold: 触发的阈值（秒）
-        elapsed_time: 实际经过的时间（秒）
-    """
-    try:
-        feishu = FeishuUtil()
-
-        # 构造通知消息
-        title = f"⏰ Hero 行动超时警告 - {threshold}秒"
-
-        # 获取游戏详细信息
-        game_id = game.game_id or "未知"
-        window_title = game.window_title or "未知桌子"
-        street_name = game.get_street_name() or "未知"
-        pot_size = game.get_pot() or 0
-        hero_player = game.get_hero_player()
-        hero_stack = hero_player.get('chips', 0) if hero_player else 0
-        hero_hands = ', '.join(game.state.hand_cards) if game.state.hand_cards else "未知"
-        base_file_path = game.base_file_path or "未知"
-
-        # 获取当前环境
-        current_env = context.config.client_id or "未知环境"
-
-        content = f"Hero 已经 {elapsed_time:.1f} 秒未做决策，请注意！"
-
-        # 发送富文本消息
-        result = feishu.send_rich_text_message(
-            title=title,
-            content=content,
-            当前环境=current_env,
-            游戏ID=game_id,
-            桌子=window_title,
-            当前街道=street_name,
-            底池=f"{pot_size} BB",
-            Hero筹码=f"{hero_stack} BB",
-            Hero手牌=hero_hands,
-            超时时长=f"{elapsed_time:.1f}秒",
-            图片路径=base_file_path
-        )
-
-        if result['success']:
-            logger.info(f"飞书通知发送成功: Hero 超时 {threshold}秒")
-        else:
-            logger.error(f"飞书通知发送失败: {result.get('error', '未知错误')}")
-
-    except Exception as e:
-        logger.error(f"发送飞书通知时发生异常: {str(e)}")
-
-
-def check_hero_pot_unchanged(game: GGGame, pot_size: float):
-    """
-    检查同一条街中 Hero 连续多次决策但 pot_size 一直不变的情况
-
-    如果检测到连续2次 pot_size 相同，发送飞书通知
-
-    Args:
-        game: GGGame 实例
-        pot_size: 当前的 pot_size
-    """
-    # 连续不变的阈值：连续2次相同 pot_size 才触发通知
-    CONSECUTIVE_THRESHOLD = 2
-
-    # 检查是否是 Hero 的回合
-    if not game.is_hero_turn():
-        return
-
-    current_street = game.get_street_name()
-
-    # 检查是否换了街道，如果换了则重置状态
-    if game.state.hero_turn_last_street != current_street:
-        game.state.hero_turn_pot_sizes = []
-        game.state.hero_turn_unchanged_pot_notified = False
-        game.state.hero_turn_last_street = current_street
-
-    # 记录当前 pot_size
-    pot_sizes = game.state.hero_turn_pot_sizes
-
-    # 添加当前 pot_size 到列表
-    pot_sizes.append(pot_size)
-    game.state.hero_turn_pot_sizes = pot_sizes
-
-    # 检查是否连续多次 pot_size 相同
-    if len(pot_sizes) >= CONSECUTIVE_THRESHOLD:
-        # 取最近 CONSECUTIVE_THRESHOLD 次的 pot_size
-        recent_pot_sizes = pot_sizes[-CONSECUTIVE_THRESHOLD:]
-
-        # 检查是否所有值都相同
-        all_same = all(p == recent_pot_sizes[0] for p in recent_pot_sizes)
-
-        if all_same and not game.state.hero_turn_unchanged_pot_notified:
-            # 标记已通知
-            game.state.hero_turn_unchanged_pot_notified = True
-
-            # 异步发送飞书通知（不阻塞主流程）
-            threading.Thread(
-                target=_send_hero_pot_unchanged_notification,
-                args=(game, pot_size, current_street, len(pot_sizes)),
-                daemon=True
-            ).start()
-
-            logger.warning(f"同一条街 {current_street} Hero 连续 {CONSECUTIVE_THRESHOLD} 次决策但 pot_size 一直为 {pot_size}，已触发飞书通知")
-
-
-def _send_hero_pot_unchanged_notification(game: GGGame, pot_size: float, street_name: str, decision_count: int):
-    """
-    发送 Hero 同一条街 pot 不变通知到飞书（在独立线程中执行）
-
-    Args:
-        game: GGGame 实例
-        pot_size: 当前的 pot_size
-        street_name: 当前街道名称
-        decision_count: Hero 在这条街上的决策次数
-    """
-    try:
-        feishu = FeishuUtil(FeishuEnvironment.SERVER_VIP_MONITOR)
-
-        # 构造通知消息
-        title = f"⚠️ Hero 多次决策但底池不变警告"
-
-        # 获取游戏详细信息
-        game_id = game.game_id or "未知"
-        window_title = game.window_title or "未知桌子"
-        hero_player = game.get_hero_player()
-        hero_stack = hero_player.get('chips', 0) if hero_player else 0
-        hero_hands = ', '.join(game.state.hand_cards) if game.state.hand_cards else "未知"
-        base_file_path = game.base_file_path or "未知"
-
-        # 获取当前环境
-        current_env = context.config.client_id or "未知环境"
-
-        content = f"Hero 在 {street_name} 街道已经第 {decision_count} 次决策，但底池大小一直为 {pot_size} BB，可能存在异常！"
-
-        # 发送富文本消息
-        result = feishu.send_rich_text_message(
-            title=title,
-            content=content,
-            当前环境=current_env,
-            游戏ID=game_id,
-            桌子=window_title,
-            当前街道=street_name,
-            底池=f"{pot_size} BB",
-            Hero筹码=f"{hero_stack} BB",
-            Hero手牌=hero_hands,
-            决策次数=f"第{decision_count}次",
-            图片路径=base_file_path
-        )
-
-        if result['success']:
-            logger.info(f"飞书通知发送成功: Hero 同一街道 pot 不变警告")
-        else:
-            logger.error(f"飞书通知发送失败: {result.get('error', '未知错误')}")
-
-    except Exception as e:
-        logger.error(f"发送飞书通知时发生异常: {str(e)}")
-
-
-def _send_error_notification(game: GGGame, error: Exception, error_trace: str):
-    """
-    发送 build_gg_result 错误通知到飞书（在独立线程中执行）
-
-    Args:
-        game: GGGame 实例
-        error: 异常对象
-        error_trace: 错误堆栈信息
-    """
-    try:
-        feishu = FeishuUtil(FeishuEnvironment.PRODUCTION)
-
-        # 构造通知消息
-        title = f"❌ build_gg_result 处理错误"
-
-        # 获取游戏详细信息
-        game_id = game.game_id or "未知"
-        window_title = game.window_title or "未知桌子"
-        street_name = game.get_street_name() or "未知"
-        pot_size = game.get_pot() or 0
-        hero_player = game.get_hero_player()
-        hero_stack = hero_player.get('chips', 0) if hero_player else 0
-        hero_hands = ', '.join(game.state.hand_cards) if game.state.hand_cards else "未知"
-        base_file_path = game.base_file_path or "未知"
-
-        # 获取当前环境
-        current_env = context.config.client_id or "未知环境"
-
-        # 错误信息（限制长度，避免消息过长）
-        error_message = str(error)[:500]
-        error_trace_short = error_trace[:1000] if error_trace else "无堆栈信息"
-
-        content = f"处理游戏数据时发生错误：\n\n错误信息：\n{error_message}\n\n堆栈信息：\n{error_trace_short}"
-
-        # 发送富文本消息
-        result = feishu.send_rich_text_message(
-            title=title,
-            content=content,
-            当前环境=current_env,
-            游戏ID=game_id,
-            桌子=window_title,
-            当前街道=street_name,
-            底池=f"{pot_size} BB",
-            Hero筹码=f"{hero_stack} BB",
-            Hero手牌=hero_hands,
-            图片路径=base_file_path
-        )
-
-        if result['success']:
-            logger.info("飞书错误通知发送成功")
-        else:
-            logger.error(f"飞书错误通知发送失败: {result.get('error', '未知错误')}")
-
-    except Exception as e:
-        logger.error(f"发送飞书错误通知时发生异常: {str(e)}")
 
 def report_hero_hand_to_redis(game: GGGame):
     """
@@ -358,88 +93,6 @@ def report_hero_hand_to_redis(game: GGGame):
     logger.info(f"[{game.trace_id}][{game.game_id}] === hero 手牌信息上报完成 ===")
 
     return partner_count
-
-
-def _send_partner_position_conflict_notification(game: GGGame, pos_l: str, pos_flag: str, old_tid: str, new_tid: str):
-    """
-    发送同伴位置冲突警告到飞书（在独立线程中执行）
-
-    Args:
-        game: GGGame 实例
-        pos_l: 位置 L 标识
-        pos_flag: 位置 flag 标识
-        old_tid: 已占用该位置的 trace_id
-        new_tid: 试图占用该位置的 trace_id
-    """
-    try:
-        feishu = FeishuUtil(FeishuEnvironment.PARTNER_MONITOR)
-
-        title = "⚠️ 同伴位置冲突警告"
-
-        game_id = game.game_id or "未知"
-        window_title = game.window_title or "未知桌子"
-        current_env = context.config.client_id or "未知环境"
-
-        content = f"检测到同伴位置冲突：位置 {pos_l}({pos_flag}) 已被 {old_tid} 占用，{new_tid} 试图占用同一位置被拒绝。"
-
-        result = feishu.send_rich_text_message(
-            title=title,
-            content=content,
-            当前环境=current_env,
-            游戏ID=game_id,
-            桌子=window_title,
-            冲突位置=f"{pos_l} ({pos_flag})",
-            已占用者=old_tid,
-            被拒绝者=new_tid,
-        )
-
-        if result['success']:
-            logger.info(f"飞书通知发送成功: 同伴位置冲突警告")
-        else:
-            logger.error(f"飞书通知发送失败: {result.get('error', '未知错误')}")
-
-    except Exception as e:
-        logger.error(f"发送飞书通知时发生异常: {str(e)}")
-
-
-def _send_partner_invalid_position_notification(game: GGGame, pos_l: str, pos_flag: str, trace_id: str):
-    """
-    发送同伴位置异常通知到飞书（在独立线程中执行）
-
-    Args:
-        game: GGGame 实例
-        pos_l: 位置 L 标识
-        pos_flag: 位置 flag 标识
-        trace_id: 同伴 trace_id
-    """
-    try:
-        feishu = FeishuUtil(FeishuEnvironment.PARTNER_MONITOR)
-
-        title = "❌ 同伴位置异常警告"
-
-        game_id = game.game_id or "未知"
-        window_title = game.window_title or "未知桌子"
-        current_env = context.config.client_id or "未知环境"
-
-        content = f"检测到同伴位置异常：同伴 {trace_id} 被映射到位置 {pos_l}({pos_flag})，该位置不在有效范围(L1-L5)内。"
-
-        result = feishu.send_rich_text_message(
-            title=title,
-            content=content,
-            当前环境=current_env,
-            游戏ID=game_id,
-            桌子=window_title,
-            异常位置=f"{pos_l} ({pos_flag})",
-            同伴ID=trace_id,
-        )
-
-        if result['success']:
-            logger.info(f"飞书通知发送成功: 同伴位置异常警告")
-        else:
-            logger.error(f"飞书通知发送失败: {result.get('error', '未知错误')}")
-
-    except Exception as e:
-        logger.error(f"发送飞书通知时发生异常: {str(e)}")
 
 
 def maintain_partner_mapping(game: GGGame, redis) -> bool:
@@ -571,8 +224,6 @@ def rebuild_gang_players_skeleton(game: GGGame, redis) -> None:
     logger.info(f"[{game.trace_id}] gang_players 骨架重建完成, 数量: {len(game.gang_players)}, 内容: {list(game.gang_players.keys())}")
 
 
-
-
 def is_new_game(game: GGGame):
     game_id = game.game_id
     new_game = False
@@ -609,9 +260,6 @@ def build_gg_result(game: GGGame):
 
     try:
         poker_processor = PokerProcessor(game)
-
-        # 检查 hero_my_turn 是否超时，在 15s、20s、25s、30s 时分别通知
-        check_hero_turn_timeout(game)
 
 
         is_invalid, invalid_reason = poker_processor.precheck_image(game)
@@ -794,9 +442,6 @@ def build_gg_result(game: GGGame):
                 action_history_detail=action_history_detail,
             )
 
-        if game.is_hero_turn():
-            ## 如果hero多次决策，但是pot_size一直不变，发送飞书通知
-            check_hero_pot_unchanged(game, pot_size)
 
         # i =1/0
         return {
@@ -828,13 +473,6 @@ def build_gg_result(game: GGGame):
         error_trace = traceback.format_exc()
         logger.error(f"Error in build_gg_result_new: {str(e)}")
         logger.error(f"Error trace:\n{error_trace}")
-
-        # 异步发送飞书错误通知（不阻塞主流程）
-        threading.Thread(
-            target=_send_error_notification,
-            args=(game, e, error_trace),
-            daemon=True
-        ).start()
 
         players = game.get_players(prev=True)
         result_json['players'] = players

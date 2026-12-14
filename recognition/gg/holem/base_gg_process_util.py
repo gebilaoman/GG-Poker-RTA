@@ -17,7 +17,6 @@ from recognition.db.services.game_service import GameData
 from recognition.db.services.poker_flow_service import PokerFlowData
 from recognition.ocr.public_card_util import convert_cards_to_json
 from recognition.util.card_util import process_hero_card_data
-from recognition.util.feishu_util import FeishuEnvironment
 from recognition.util.logger import setup_logger
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg'}

@@ -175,50 +175,6 @@ def _is_valid_player_name(name) -> bool:
 #         _send_player_mismatch_notification(game, player_names, player_color_marks, mismatches)
 
 
-# def _send_player_mismatch_notification(game, player_names: list, player_color_marks: dict, mismatches: list):
-#     """
-#     发送玩家名称和标记不匹配的飞书通知
-#
-#     Args:
-#         game: 游戏对象
-#         player_names: 玩家名称列表
-#         player_color_marks: 玩家标记字典
-#         mismatches: 不匹配的详情列表
-#     """
-#     from util.feishu_util import FeishuUtil
-#     from util.ip_util import IPUtil
-#
-#     try:
-#         ip_util = IPUtil()
-#         current_local = ip_util.get_local_ip()
-#         environment = ip_util.get_environment()
-#
-#         base_file_path = getattr(game, 'base_file_path', 'Unknown')
-#         trace_alias = getattr(game, 'trace_alias', 'Unknown')
-#
-#         # 构建不匹配详情字符串
-#         mismatch_details = []
-#         for m in mismatches:
-#             mismatch_details.append(f"{m['position']}({m['color']}): 名称={m['name']}, 原因={m['reason']}")
-#
-#         info = {
-#             "服务器IP": current_local or "获取失败",
-#             "环境标识": environment,
-#             "窗口标识": trace_alias,
-#             "检查类型": "伙伴玩家名称与标记匹配检查",
-#             "player_names": str(player_names),
-#             "player_color_marks": str(player_color_marks),
-#             "不匹配详情": "\n".join(mismatch_details),
-#             "不匹配数量": str(len(mismatches)),
-#             "图片路径": base_file_path,
-#         }
-#
-#         feishu = FeishuUtil(FeishuEnvironment.SERVER_VIP_MONITOR)
-#         result = feishu.send_status_message("warning", "伙伴玩家名称与标记不匹配", info)
-#         logger.warning(f"伙伴玩家名称与标记不匹配通知发送结果: {'成功' if result.get('success') else '失败'}")
-#
-#     except Exception as e:
-#         logger.error(f"发送伙伴玩家不匹配通知失败: {e}")
 
 def _check_chip_deviation(game: GGGame, result_json: dict, file_path: str = None) -> tuple:
     """

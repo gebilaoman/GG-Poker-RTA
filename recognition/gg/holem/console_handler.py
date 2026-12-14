@@ -14,9 +14,6 @@ class ConsoleHandler:
     def _skip(self, trace_id, action, detail=""):
         logger.info(f"[{trace_id}] [动作未接入] {action} {detail}".rstrip())
 
-    def notify_feishu(self, trace_id, title, data=None):
-        self._skip(trace_id, "飞书通知", f"{title} {data or {}}")
-
     def handle_mask_animation_close(self, trace_id, crop_hash, token=None):
         self._skip(trace_id, "关闭遮罩动画", f"hash={crop_hash}")
 
