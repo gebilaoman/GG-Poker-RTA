@@ -13,7 +13,7 @@ from recognition.gg.holem.community_cards_util import get_active_player_stacks
 from recognition.gg.holem.console_handler import console_handler_instance as console_handler
 from recognition.gg.holem.game import GGGame
 from recognition.gg.holem.gg_ocr_util import ocr_decompose_full_image_serial
-from recognition.gg.holem.gg_result_util import build_gg_result, maintain_partner_mapping, rebuild_gang_players_skeleton
+from recognition.gg.holem.gg_result_util import build_gg_result
 from recognition.gg.holem.response_util import ResponseUtil
 from recognition.util.global_var_manager import get_global_var_manager
 from recognition.util.logger import setup_logger
@@ -489,7 +489,7 @@ def process_file_v3(game: GGGame, file_path, file_base_name, timestamp, file_bin
 
 def process_and_save_file_v3(game: GGGame, file_binary, file_base_name, user_name, file_ext, trace_alias=None,
                              use_gto_analyze=False, token=None):
-    """Save the file and perform OCR processing, then run post-processing (partner hands, KPI, GTO)."""
+    """Save the file and perform OCR processing."""
     file_name = None
     try:
         # 记录文件保存开始时间
@@ -526,41 +526,6 @@ def process_and_save_file_v3(game: GGGame, file_binary, file_base_name, user_nam
 
         result_json['file_name'] = file_name
 
-        # === 后处理：获取同伴手牌 + 计算KPI + 触发GTO ===
-        is_duplicate = result_json.get('duplicate', False)
-        is_preview = result_json.get('is_preview', False)
-
-        # print(json.dumps(result_json))
-
-        if (not is_duplicate or is_preview) and use_gto_analyze:
-            # 引入 auto_service 判断，暂时注释掉
-            # is_auto_service = get_is_auto_service()
-            # if is_auto_service:
-            #     if game.is_hero_turn():
-            #         console_handler.notify_calculation_started(game.trace_id, result_json)
-            #     else:
-            #         console_handler.notify_action_completed(game.trace_id)
-
-            if game.is_hero_turn():
-                ## 如果是UTG，并且是第一次决策，首次跳过数据处理
-                try:
-                    hero_position_flag = game.get_hero_position_flag()
-                    logger.info(f'hero_position_flag===>{hero_position_flag}, hero_action_count=={game.hero_action_count}')
-                    if hero_position_flag == 'UTG' and game.hero_action_count == 1:
-                        logger.info('Hero是UTG，并且是本局第一次行动，跳过本地玩家同伴手牌处理。')
-                    else:
-                        if not getattr(game, "has_fetched_partner_hands", False):
-                            if game.redis:
-                                logger.info(f"[{game.trace_id}] 首次进入 Hero 回合，执行分离的三步同伴同步")
-                                maintain_partner_mapping(game, game.redis)
-                                rebuild_gang_players_skeleton(game, game.redis)
-                            game.has_fetched_partner_hands = True
-
-                    calculate_gang_players_kpi(game, result=result_json)
-                    trigger_gto_analyze(game, result_json, token=token)
-                except Exception as e:
-                    logger.error(f"[{game.trace_id}] 后处理出错: {e}")
-
         # 处理换桌相关状态
         if game.switch_table and not getattr(game, 'switch_table_checked', False):
             if use_gto_analyze:
@@ -589,201 +554,3 @@ def process_and_save_file_v3(game: GGGame, file_binary, file_base_name, user_nam
             "error": build_normal_error_response(e),
             "file_name": file_name
         }
-
-
-
-def calculate_gang_players_kpi(game: GGGame, result: dict):
-    """
-    计算同伴玩家的手牌强度 KPI
-    
-    """
-    trace_id = game.trace_id
-    logger.info(f"[{trace_id}] === 开始计算 gang_players KPI ===")
-
-    gang_players = game.gang_players
-    public_cards = game.state.community_cards
-
-    if not gang_players:
-        logger.info(f"[{trace_id}] 没有同伴玩家，跳过 KPI 计算")
-        result['gang_players'] = {}
-        return
-
-    from recognition.kpi.calculate_hand_strength import calculate_hand_strength
-    from utils.board_utils import normalize_card
-
-    gang_players_kpi = {}
-
-    for position, player_data in gang_players.items():
-        try:
-            hands_json = player_data.get("hand_json")
-            player_game_id = player_data.get("game_id")
-            player_trace_alias = player_data.get("trace_alias")
-            player_position_l = player_data.get("position_l")
-            gg_nickname = player_data.get("gg_nickname")
-
-            if not hands_json:
-                logger.warning(f"[{trace_id}] 玩家 {position} 手牌信息为空，跳过 KPI 计算")
-                gang_players_kpi[position] = {
-                    "hand_json": None, "hand_strength": 0,
-                    "gg_nickname": gg_nickname, "position_l": player_position_l,
-                    "game_id": player_game_id, "trace_alias": player_trace_alias,
-                    "poker_kpi": {}
-                }
-                continue
-
-            left_card = f"{hands_json['left']['rank']}{hands_json['left']['suit'].lower()}"
-            right_card = f"{hands_json['right']['rank']}{hands_json['right']['suit'].lower()}"
-            hands_str = f"{left_card}{right_card}"
-
-            hand_strength = calculate_hand_strength(hands_json, public_cards)
-            logger.info(f"[{trace_id}] 玩家 {position} 手牌: {hands_str}, 强度: {hand_strength}")
-
-            poker_kpi = {}
-            try:
-                left_norm = normalize_card(left_card)
-                right_norm = normalize_card(right_card)
-                hand_norm = [left_norm, right_norm]
-                public_norm = [normalize_card(c) for c in public_cards if c != '??']
-
-                if public_norm:
-                    from recognition.kpi.v2.poker_basic import get_hand_tag, get_one_pair_rank
-                    hand_tag = get_hand_tag(public_norm, hand_norm)
-                    one_pair_rank = get_one_pair_rank(public_norm, hand_norm)
-                    poker_kpi = {"hand_tag": hand_tag, "one_pair_rank": one_pair_rank}
-
-                    flop_norm = public_norm[:3]
-                    if len(flop_norm) == 3:
-                        flop_hand_tag = get_hand_tag(flop_norm, hand_norm)
-                        flop_board_tag = sorted([t for t in flop_hand_tag if t.endswith('board')])
-                        poker_kpi["flop_board_tag"] = flop_board_tag
-            except Exception as e:
-                logger.error(f"[{trace_id}] 计算玩家 {position} 手牌标签失败: {e}")
-
-            gang_players_kpi[position] = {
-                "trace_alias": player_trace_alias, "gg_nickname": gg_nickname,
-                "position_l": player_position_l, "hands": hands_str,
-                "hand_strength": hand_strength, "poker_kpi": poker_kpi,
-                "game_id": player_game_id,
-            }
-        except Exception as e:
-            logger.error(f"[{trace_id}] 计算玩家 {position} 手牌强度失败: {e}")
-
-    result['gang_players'] = gang_players_kpi
-    logger.info(f"[{trace_id}] === gang_players KPI 计算完成 ===")
-
-
-def trigger_gto_analyze(game: GGGame, result_json: dict, token: str = None):
-    """
-    触发 GTO 分析 - 使用 asyncio.create_task 在主事件循环中调度任务
-
-    设计决策：
-    1. 不使用 threading.Thread + asyncio.run() - 会创建独立事件循环，导致状态冲突
-    2. 不使用 HTTP 调用 - 避免极低概率的 HTTP abort 问题
-    3. 使用 asyncio.create_task + call_soon_threadsafe - 在主事件循环中调度任务
-
-    为什么这种方式更好：
-    - 与 HTTP 方式效果相同：非阻塞、主线程立即返回
-    - 使用主事件循环：避免多事件循环冲突问题
-    - 无需手动清理：asyncio 自动管理任务生命周期
-
-    注意：
-    - 这是一个"fire and forget"模式，任务在后台异步执行
-    - 不需要保存 task 引用，也不需要手动取消任务
-    - asyncio 会自动处理任务的创建、执行、完成、清理
-    """
-    import asyncio
-    import threading
-    import traceback as tb
-
-    trace_id = game.trace_id
-    game_id = game.game_id
-    street = result_json.get('current_round_flag', 'unknown')
-
-    logger.info(f"[{trace_id}_{game_id}_{street}] 后台触发 GTO 分析 (asyncio.create_task)")
-
-    # 捕获 handle_gto_analyze 返回的 request_id 并存入 capture_state
-    request_id = console_handler.handle_gto_analyze(token, trace_id, result_json)
-    if request_id and game.trace_id:
-        from capture.capture_service import CaptureService
-        capture_service = CaptureService()
-        capture_state = capture_service.get_capture_state(game.trace_id)
-        if capture_state:
-            capture_state.gto_request_id = request_id
-            logger.debug(f"[{trace_id}] gto_request_id = {request_id}")
-
-
-    # async def _run_gto_analyze():
-    #     """
-    #     在主事件循环中执行的 GTO 分析协程
-    #
-    #     注意：
-    #     - 这是 async 函数，会在事件循环中异步执行
-    #     - 不阻塞主线程
-    #     - 异常会被自动捕获并记录日志
-    #     """
-    #     try:
-    #         from gto.gto_service import gto_service
-    #
-    #         result = await gto_service.analyze(
-    #             game_state=result_json,
-    #             trace_id=trace_id,
-    #             config=None,
-    #             is_auto_service=True,
-    #         )
-    #
-    #         action = (result.action_result or {}).get("highlightedAction")
-    #         logger.info(
-    #             f"[{trace_id}_{game_id}_{street}] GTO 分析完成 "
-    #             f"success={result.success} action={action} "
-    #             f"action_executed={result.action_executed}"
-    #         )
-    #     except Exception as e:
-    #         logger.error(f"[{trace_id}_{game_id}_{street}] GTO 分析出错: {e}")
-    #         logger.error(f"[{trace_id}_{game_id}_{street}] GTO 分析堆栈: {tb.format_exc()}")
-    #
-    # def _schedule_task_to_main_loop():
-    #     """
-    #     将任务调度到主事件循环
-    #
-    #     实现逻辑：
-    #     1. 尝试获取当前运行中的事件循环
-    #     2. 如果存在，使用 call_soon_threadsafe 在主循环中创建 task
-    #     3. 如果不存在（没有运行中的循环），fallback 到 asyncio.run()
-    #
-    #     call_soon_threadsafe 是线程安全的，可以在任何线程中调用
-    #     它会将回调函数安全地调度到主事件循环中执行
-    #     """
-    #     try:
-    #         # 尝试获取当前运行中的事件循环
-    #         running_loop = asyncio.get_running_loop()
-    #         logger.debug(f"[{trace_id}_{game_id}_{street}] 找到运行中的事件循环，通过 call_soon_threadsafe 调度任务")
-    #
-    #         # 使用 call_soon_threadsafe 线程安全地将任务调度到主事件循环
-    #         # 注意：这里不等待任务完成，主线程可以立即返回
-    #         running_loop.call_soon_threadsafe(
-    #             lambda: asyncio.create_task(
-    #                 _run_gto_analyze(),
-    #                 name=f"gto_analyze_{trace_id}"
-    #             )
-    #         )
-    #     except RuntimeError:
-    #         # 没有运行中的事件循环（例如在非 async 上下文中调用）
-    #         # 这是一个 fallback 场景，理论上不应该发生
-    #         # 如果发生，使用 asyncio.run() 创建新循环（这会阻塞，但应该是极少数情况）
-    #         logger.warning(
-    #             f"[{trace_id}_{game_id}_{street}] 无运行中事件循环，使用 asyncio.run() fallback。"
-    #             f"这应该是极少数情况，请检查调用上下文。"
-    #         )
-    #         asyncio.run(_run_gto_analyze())
-    #
-    # # 启动后台线程调度任务
-    # # 为什么需要线程：
-    # # - trigger_gto_analyze 是同步函数，在主线程中调用
-    # # - 需要将 async 任务调度到事件循环中
-    # # - 使用线程是为了不阻塞调用者（主线程）
-    # #
-    # # 为什么是 daemon=True：
-    # # - 如果主程序退出，守护线程会被自动终止
-    # # - 避免程序退出时卡在后台线程
-    # thread = threading.Thread(target=_schedule_task_to_main_loop, daemon=True)
-    # thread.start()

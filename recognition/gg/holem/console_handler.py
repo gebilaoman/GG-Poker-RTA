@@ -29,9 +29,5 @@ class ConsoleHandler:
     def handle_wait_change_table(self, token, trace_id):
         self._skip(trace_id, "等待换桌")
 
-    def handle_gto_analyze(self, token, trace_id, result_data) -> str:
-        self._skip(trace_id, "请求 GTO 分析")
-        return None
-
 
 console_handler_instance = ConsoleHandler()
