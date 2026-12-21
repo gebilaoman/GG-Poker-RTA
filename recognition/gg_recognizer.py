@@ -39,7 +39,6 @@ class GGRecognizer:
 
         game = GGGame(players=[], game_config=game_config)
         game.debug = debug
-        game.redis = None  # 不使用 redis
         return game
 
     def compare(self, last_image: Image.Image, image: Image.Image, trace_id: str) -> CompareResult:

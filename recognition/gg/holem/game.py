@@ -10,7 +10,6 @@ from recognition.common.enum_common import RoundFlag
 from recognition.common.protocols import GameProtocol
 from recognition.common.stake_level import StakeLevel
 
-from recognition.config.data_loader import DEFAULT_TABLE_SWITCH_CONDITIONS
 from recognition.context.context import context
 from recognition.gg.holem.game_state import GGGameState
 from recognition.gg.game_status import GameStatus
@@ -116,20 +115,12 @@ class GGGame(GameProtocol):
 
         # 同一桌游戏局数计数器，默认为1
         self.games_count_on_table = 1
-        # 与伙伴玩家同一桌游戏局数计数器，默认为0
-        self.games_count_on_table_without_partner= 0
 
         # 时间跟踪：记录在同一桌的开始时间
         self.table_start_time = time.time()
 
-        self.gang_players = {}
-
         # 缓存上一次的window_title，用于处理换桌
         self.prev_window_title = None
-        # Redis连接，由Handler注入
-        self.redis = None
-        # 同伴映射关系: {position_l: trace_id}  (注意：使用固定的 position_l 作为 Key)
-        self.partner_mapping = {}
 
         self.image_need_resend = False
 
@@ -157,7 +148,6 @@ class GGGame(GameProtocol):
         """重置前一个状态为None（可配置线程安全）"""
 
         self.update_community_cards([], {})
-        self.gang_players = {} ## 伙同玩家
         self.complete_hero_hands_json = {}
         self.complete_hero_hands_cards = []
         self.has_winner = False
@@ -171,10 +161,6 @@ class GGGame(GameProtocol):
         self.player_color_marks = None
 
         self.state.game_unique_key = None
-        self.partner_mapping = {}
-
-        # 标志：一局中是否已经执行了完整的三合一同伴数据抓取
-        self.has_fetched_partner_hands = False
 
         # 重置 hero 决策 pot 不变检测相关状态
         self.state.hero_turn_pot_sizes = []
@@ -262,14 +248,6 @@ class GGGame(GameProtocol):
             self.logger.info(f"[{self.trace_id}] 固化一局唯一标识: {self.state.game_unique_key}")
 
             self._previous_state = GGGameState()
-
-            # ## 如果没有同伴玩家，那么就进行+1，如果有了同伴玩家，就可以重置为0了
-            # if not self.has_partner_player():
-            #     self.logger.info("没有找到同桌玩家，数量+1")
-            #     self.increment_games_count_on_table_without_partner()
-            # else:
-            #     self.logger.info("找到同桌玩家，数量重置为0")
-            #     self.reset_games_count_on_table_without_partner()
 
             ## 游戏刚打开的时候需要检查
             # self._check_need_change_table()
@@ -397,7 +375,6 @@ class GGGame(GameProtocol):
                                                      trace_id=self.state.trace_alias)
                     # 重置游戏计数和时间跟踪
                     self.games_count_on_table = 1
-                    self.reset_games_count_on_table_without_partner()
                     self.table_start_time = time.time()
 
                 elif not self.switch_table and not self.switch_table_checked:
@@ -420,7 +397,6 @@ class GGGame(GameProtocol):
                     # 如果是首次设置窗口标题，重置游戏计数和时间跟踪
                     if self.window_title is None:
                         self.games_count_on_table = 1
-                        self.reset_games_count_on_table_without_partner()
                         self.table_start_time = time.time()
                 # self.window_title = current_window_title
                 # ## 需要处理
@@ -1035,14 +1011,6 @@ class GGGame(GameProtocol):
             self.games_count_on_table += 1
             self.logger.info(f"同一桌游戏局数增加到: {self.games_count_on_table}")
 
-    def increment_games_count_on_table_without_partner(self):
-        """
-        增加与伙伴玩家在同一桌的游戏局数计数器（可配置线程安全）
-        """
-        with self._lock_context:
-            self.games_count_on_table_without_partner += 1
-            self.logger.info(f"与伙伴玩家在同一桌的游戏局数增加到: {self.games_count_on_table_without_partner}")
-
     def get_games_count_on_table(self) -> int:
         """
         获取同一桌游戏局数（可配置线程安全）
@@ -1052,16 +1020,6 @@ class GGGame(GameProtocol):
         """
         with self._lock_context:
             return self.games_count_on_table
-
-    def get_games_count_on_table_without_partner(self) -> int:
-        """
-        获取与伙伴玩家在同一桌的游戏局数（可配置线程安全）
-
-        Returns:
-            int: 当前与伙伴玩家在同一桌的游戏局数
-        """
-        with self._lock_context:
-            return self.games_count_on_table_without_partner
 
     def reset_games_count(self):
         """
@@ -1073,15 +1031,6 @@ class GGGame(GameProtocol):
             # 重置同一桌的开始时间
             self.table_start_time = time.time()
             self.logger.info(f"同一桌游戏局数从 {old_count} 重置为 1，重置开始时间")
-
-    def reset_games_count_on_table_without_partner(self):
-        """
-        重置与伙伴玩家在同一桌的游戏局数计数器为0（可配置线程安全）
-        """
-        with self._lock_context:
-            old_count = self.games_count_on_table_without_partner
-            self.games_count_on_table_without_partner = 0
-            self.logger.info(f"与伙伴玩家在同一桌的游戏局数从 {old_count} 重置为 0")
 
     def get_table_time_minutes(self) -> float:
         """
@@ -1255,314 +1204,6 @@ class GGGame(GameProtocol):
         elif current_street == 'winner':
             return 'river'
 
-    def _check_need_change_table(self):
-        """
-        检查是否需要换桌，如果需要则设置状态为WAITING_SWITCH
-
-        判断条件：
-        1. 如果对手中有 1 家以上后手筹码量大于等于300 BB，则需要换桌
-        2. 如果对手中有 2 家以上后手筹码量大于等于200 BB，则需要换桌
-        3. 如果对手中有 3 家以上后手筹码量大于等于150 BB，则需要换桌
-        4. 如果对手仅剩1家，则需要换桌
-        5. 如果同桌有我方其他账号，则需要换桌（去除）
-        6. 如果游戏局数达到限制，则需要换桌
-        7. 如果自身筹码达到阈值，则需要换桌
-        8. 如果在同一桌超过时间限制，则需要换桌（去除）
-        9. 2025-09-11 无同伴玩家同桌最大游戏局数
-        9. 如果全桌同伴,那么不执行换桌，即使达到了其他换桌条件
-
-        注意：排除筹码数量大于1000的异常值
-        """
-        # 获取最新的换桌条件配置
-        table_switch_conditions = self.global_var_manager.get_value('table_switch_conditions')
-        if not table_switch_conditions:
-            table_switch_conditions = DEFAULT_TABLE_SWITCH_CONDITIONS
-
-        GANG_COLORS = table_switch_conditions.get('partner_player_colors',DEFAULT_TABLE_SWITCH_CONDITIONS.get("partner_player_colors"))
-
-        active_players_position_flag = self.state.active_players_position_flag
-        player_marks = self.player_marks
-
-        #TEST player_marks = { "L2": "purple", "L3": "purple", "L4": "purple", "L5": "purple", "L1": "purple"}
-
-        # 获取同伴玩家的位置集合和索引集合
-        gang_player_count = 0
-        gang_player_positions = set()
-        gang_player_indices = set()
-        for position_l, color in player_marks.items():
-            if color in GANG_COLORS and position_l != 'L6':
-                gang_player_count += 1
-                gang_player_positions.add(position_l) ## L2,L3,L4,L5的集合
-                if position_l in self.active_players_L:
-                    gang_index = self.active_players_L.index(position_l) ## 0,1,2,3,4
-                    gang_player_indices.add(gang_index)##  gang_index = 0,1,2,3,4
-
-        if len(active_players_position_flag) - 1 == gang_player_count:
-            self.logger.info("全桌同伴,那么不执行换桌，即使达到了其他换桌条件")
-            return
-
-
-        hero_position_L = 'L6'
-        hero_index = self.active_players_L.index(hero_position_L) if hero_position_L in self.active_players_L else -1
-
-        # 获取自身筹码
-        hero_stack = None
-        if hero_index >= 0 and hero_index < len(self.state.active_player_stacks):
-            hero_stack = self.state.active_player_stacks[hero_index]
-
-        # 检查自身筹码是否超过阈值
-        self_stack_exceeded = False
-        ## 2025年09月16日，去除该部分，默认不换桌
-        # 2025年09月30日，允许换桌
-        self_stack_threshold = table_switch_conditions.get('self_stack_threshold')
-        if self_stack_threshold and hero_stack and hero_stack >= self_stack_threshold:
-            self_stack_exceeded = True
-
-
-        # 获取所有对手的筹码量（排除hero、同伴玩家和异常值）
-        opponent_stacks = []
-        for i, stack in enumerate(self.state.active_player_stacks):
-            if i != hero_index and i not in gang_player_indices and stack is not None and stack <= table_switch_conditions['exclude_stack_threshold']:
-                if stack >= 999:
-                    pass
-                else:
-                    opponent_stacks.append(stack)
-
-        # 获取所有其他玩家数量（包括同伴，用于判断最小对手数量）
-        all_other_players_count = 0
-        for i, stack in enumerate(self.state.active_player_stacks):
-            if i != hero_index and stack is not None and stack <= table_switch_conditions['exclude_stack_threshold']:
-                if stack >= 999:
-                    pass
-                else:
-                    all_other_players_count += 1
-
-        # 计算满足不同条件的对手数量
-        stack_conditions_met = []
-        for condition in table_switch_conditions['stack_conditions']:
-            count = sum(1 for stack in opponent_stacks if stack >= condition['threshold'])
-            if count >= condition['min_count']:
-                stack_conditions_met.append({
-                    'threshold': condition['threshold'],
-                    'count': count,
-                    'description': condition['description']
-                })
-
-
-        # 检查当前牌桌上是否有我方其他账号
-        # has_own_account = False
-        # own_accounts_in_table = []  # 记录同桌的我方账号
-        # excluded_users = []  #  从配置获取排除的用户列表
-        # player_names = self.ocr_result['player_names']  # 当前
-        # excluded_users = table_switch_conditions.get('excluded_users', [])  # 从配置获取排除的用户列表
-        #
-        # # 遍历除最后一个位置(L6)外的所有玩家名称
-        # for player_name in player_names[:-1]:  # 排除最后一个位置(L6)的当前账号
-        #     if player_name in excluded_users:
-        #         has_own_account = True
-        #         own_accounts_in_table.append(player_name)
-
-        # 检查玩家颜色
-        avoid_player_colors = table_switch_conditions.get('avoid_player_colors', [])  # 从配置获取排除的玩家颜色 avoid_player_colors = ["red"]
-
-        # 检查是否有需要避免的玩家颜色
-        has_avoid_player_color = False
-        avoid_player_colors_in_table = []  # 记录同桌的需要避免的玩家颜色
-        # for position, color in player_marks.items():
-        #     if color in avoid_player_colors:
-        #         has_avoid_player_color = True
-        #         avoid_player_colors_in_table.append(f"{position}:{color}")
-
-
-        # 检查是否达到最大游戏局数限制
-        max_games_per_table = table_switch_conditions.get('max_games_per_table', DEFAULT_TABLE_SWITCH_CONDITIONS.get('max_games_per_table'))
-        games_count_exceeded = self.games_count_on_table >= max_games_per_table
-
-        # 检查是否无同伴玩家游戏达到最大游戏局数限制
-        max_games_per_table_without_partner = table_switch_conditions.get('max_games_per_table_without_partner', DEFAULT_TABLE_SWITCH_CONDITIONS.get('max_games_per_table_without_partner'))
-        games_count_exceeded_without_partner = self.games_count_on_table_without_partner >= max_games_per_table_without_partner
-
-        # 检查是否超过最大游戏时间限制
-        max_table_time_minutes = table_switch_conditions.get('max_table_time_minutes',  DEFAULT_TABLE_SWITCH_CONDITIONS.get('max_table_time_minutes'))
-        current_table_time_minutes = self.get_table_time_minutes()
-        table_time_exceeded = current_table_time_minutes >= max_table_time_minutes
-
-        # 检查其他玩家数量是否不足（包括同伴）
-        other_players_count_insufficient = all_other_players_count <= table_switch_conditions['min_opponent_count']
-
-        # 检查是否有盲抓（straddle），如果开关开启则触发换桌
-        switch_on_straddle = table_switch_conditions.get('switch_on_straddle', DEFAULT_TABLE_SWITCH_CONDITIONS.get('switch_on_straddle', True))
-        has_straddle = False
-        straddle_amount = None
-
-        if switch_on_straddle:
-            pot = self.get_pot()
-            active_player_bets = self.active_player_bets if hasattr(self, 'active_player_bets') and self.active_player_bets else []
-
-            # 盲抓判断条件：底池大于标准底池+1，且至少有一个玩家下注金额>=2且是2的幂
-            if pot and pot > (self.standard_pot + 1) and active_player_bets:
-                for bet_amount in active_player_bets:
-                    if bet_amount and bet_amount >= 2:
-                        # 判断是否是2的幂（盲抓特征）
-                        is_straddle = (1 < bet_amount == int(bet_amount) and
-                                      (int(bet_amount) & (int(bet_amount) - 1)) == 0)
-                        if is_straddle:
-                            has_straddle = True
-                            straddle_amount = bet_amount
-                            break
-
-        # 根据条件判断是否需要换桌
-        need_change = (
-                bool(stack_conditions_met) or  # 满足任何筹码条件
-                other_players_count_insufficient or  # 其他玩家数量不足（包括同伴）
-                # has_own_account or  # 同桌有我方其他账号
-                has_avoid_player_color or  # 同桌有需要避免的玩家颜色
-                self_stack_exceeded or  # 自身筹码超过阈值
-                games_count_exceeded or  # 游戏局数超过限制
-                games_count_exceeded_without_partner or  # 无同伴游戏局数超过限制
-                table_time_exceeded or  # 游戏时间超过限制
-                has_straddle  # 检测到盲抓
-        )
-
-        # 如果需要换桌，设置状态为WAITING_SWITCH并记录日志
-        ocr_result_json = self.ocr_result
-        is_table_change_checked = ocr_result_json['is_table_change_checked']
-        switch_table_file_path = None
-        if need_change:
-            # 场景2&3：切换牌桌
-            # 设置：switch_table=True switch_table_checked=False need_ocr_window_title=False need_ocr_waiting_blinds=False need_cancel_waiting_blinds=False
-            if not self.switch_table and not self.switch_table_checked:  # 避免重复设置
-                self.switch_table = True
-                self.switch_table_checked = False
-                self.need_ocr_window_title = True
-                self.need_ocr_waiting_blinds = False ## 当换桌成功之后，window_title变化之后才去识别盲注等待
-                self.need_cancel_waiting_blinds = False
-                ## 实现换桌图片的备份
-                upload_directory = context.ggconf.upload_directory
-                switch_table_directory = os.path.join(upload_directory, 'switch_table')
-                switch_table_file_path = self.base_file_path
-
-                # 备份换桌图片
-                if switch_table_file_path and os.path.exists(switch_table_file_path):
-                    try:
-                        # 生成月日目录结构
-                        current_time = time.localtime()
-                        month_day = time.strftime("%m/%d", current_time)
-                        backup_dir_with_date = os.path.join(switch_table_directory, month_day)
-
-                        # 确保备份目录存在
-                        os.makedirs(backup_dir_with_date, exist_ok=True)
-
-                        # 生成备份文件名（使用trace_alias前缀）
-                        filename = os.path.basename(switch_table_file_path)
-                        backup_filename = f"{self.trace_alias}_{filename}"
-                        backup_file_path = os.path.join(backup_dir_with_date, backup_filename)
-
-                        # 复制文件到备份目录
-                        shutil.copy2(switch_table_file_path, backup_file_path)
-                        self.logger.info(f"换桌图片已备份: {switch_table_file_path} -> {backup_file_path}")
-
-                    except Exception as e:
-                        self.logger.error(f"换桌图片备份失败: {e}")
-                else:
-                    self.logger.warning(f"换桌图片文件不存在或路径为空: {switch_table_file_path}")
-
-                log_content = f'匹配到切换牌桌条件，勾选状态：{is_table_change_checked}，当前牌桌是：{self.window_title}，识别到的牌桌是：{ocr_result_json["window_title"]}'
-            else:
-                ## 匹配到换桌条件，但是因为是在换桌流程中，所以不需要再次切换，只需要记录
-                # 【切换牌桌阶段】无需切换，上一次牌桌是：136, 当前是：136
-
-                self.need_ocr_window_title = True
-                # log_content = f'【切换牌桌阶段】无需切换，上一次牌桌是：{self.window_title}, 当前是：{ocr_result_json["window_title"]}'
-
-                ## 如果勾选了更换牌桌，则需要修改一下log_content，需要重新勾选更换牌桌，因为之前勾选的因为未知原因丢失了勾选状态
-                if not is_table_change_checked:
-                    log_content = f'【切换牌桌阶段】勾选丢失，需重新勾选，上一次牌桌是：{self.window_title}, 当前是：{ocr_result_json["window_title"]}，但是因为勾选了更换牌桌，所以需要重新勾选更换牌桌'
-                    self.switch_table = True
-                    self.switch_table_checked = False
-                    self.need_ocr_window_title = True
-                    self.need_ocr_waiting_blinds = False ## 当换桌成功之后，window_title变化之后才去识别盲注等待
-                    self.need_cancel_waiting_blinds = False
-                else:
-                    log_content = f'【切换牌桌阶段】换牌勾选中，无需切换和操作，上一次牌桌是：{self.window_title}, 当前是：{ocr_result_json["window_title"]}'
-
-
-            # 记录换桌日志
-            if self.game_id:  # 确保游戏ID存在
-                log_detail = {
-                    "base_file_path":self.base_file_path,
-                    "switch_table_file_path":switch_table_file_path,
-                    'opponent_stacks': opponent_stacks,
-                    'stack_conditions_met': stack_conditions_met,
-                    'opponent_count': len(opponent_stacks),
-                    'all_other_players_count': all_other_players_count,  # 新增：包括同伴在内的所有其他玩家数量
-                    'other_players_count_insufficient': other_players_count_insufficient,  # 新增：其他玩家数量不足的判断结果
-                    # 'has_own_account': has_own_account,
-                    # 'own_accounts_in_table': own_accounts_in_table,
-                    # 'excluded_users': excluded_users,  # 记录配置的排除用户列表
-                    'avoid_player_colors': avoid_player_colors,  # 记录配置的排除玩家颜色
-                    'has_avoid_player_color': has_avoid_player_color,  # 记录是否有需要避免的玩家颜色
-                    'avoid_player_colors_in_table': avoid_player_colors_in_table,  # 记录同桌的需要避免的玩家颜色
-                    'hero_stack': hero_stack,  # 记录自身筹码
-                    'self_stack_threshold': self_stack_threshold,  # 记录自身筹码阈值
-                    'self_stack_exceeded': self_stack_exceeded,  # 记录是否超过阈值
-                    'games_count_on_table': self.games_count_on_table,  # 记录当前游戏局数
-                    'max_games_per_table': max_games_per_table,  # 记录最大游戏局数限制
-                    'games_count_exceeded': games_count_exceeded,  # 记录是否超过游戏局数限制
-                    'games_count_exceeded_without_partner': games_count_exceeded_without_partner,  # 记录无同伴游戏是否超过游戏局数限制
-                    'current_table_time_minutes': round(current_table_time_minutes, 2),  # 记录当前游戏时间
-                    'max_table_time_minutes': max_table_time_minutes,  # 记录最大游戏时间限制
-                    'table_time_exceeded': table_time_exceeded,  # 记录是否超过游戏时间限制
-                    'switch_on_straddle': switch_on_straddle,  # 记录盲抓开关状态
-                    'has_straddle': has_straddle,  # 记录是否检测到盲抓
-                    'straddle_amount': straddle_amount,  # 记录盲抓金额
-                    'reason': [],
-                    'other_info': {
-                        'switch_table':  self.switch_table,
-                        'switch_table_checked': self.switch_table_checked,
-                        'need_ocr_window_title': self.need_ocr_window_title,
-                        'need_ocr_waiting_blinds': self.need_ocr_waiting_blinds,
-                        'need_cancel_waiting_blinds': self.need_cancel_waiting_blinds
-                        }
-                }
-
-                # 记录换桌原因
-                for condition in stack_conditions_met:
-                    log_detail['reason'].append(f"{condition['count']}家对手筹码{condition['description']}")
-
-                if other_players_count_insufficient:
-                    log_detail['reason'].append(f"其他玩家数量不足（包括同伴）：{all_other_players_count}人")
-
-                # if has_own_account:
-                #     log_detail['reason'].append(f"同桌有我方其他账号: {', '.join(own_accounts_in_table)}")
-
-                if has_avoid_player_color:
-                    log_detail['reason'].append(f"同桌有需要避免的玩家颜色: {', '.join(avoid_player_colors_in_table)}")
-
-
-                if self_stack_exceeded:
-                    log_detail['reason'].append(f"自身筹码({hero_stack})超过阈值({self_stack_threshold})")
-
-                if games_count_exceeded:
-                    log_detail['reason'].append(f"游戏局数({self.games_count_on_table})达到限制({max_games_per_table})")
-
-                if games_count_exceeded_without_partner:
-                    log_detail['reason'].append(f"无同伴游戏局数({self.games_count_on_table_without_partner})达到限制({max_games_per_table_without_partner})")
-
-                if table_time_exceeded:
-                    log_detail['reason'].append(f"游戏时间({round(current_table_time_minutes, 1)}分钟)超过限制({max_table_time_minutes}分钟)")
-
-                if has_straddle:
-                    log_detail['reason'].append(f"检测到盲抓(straddle)，金额: {straddle_amount}BB")
-
-                self.game_log_service.create_log(
-                    game_id=self.game_id,
-                    log_type='switch_table',
-                    log_content=log_content,
-                    log_detail=log_detail,
-                    trace_id=self.state.trace_alias
-                )
-
     def get_game_unique_key(self) -> str:
         """
         获取固化的一局唯一标识串
@@ -1592,18 +1233,3 @@ class GGGame(GameProtocol):
         """
         return self.is_hero_has_hands()
 
-    ## 判断是否有伙伴玩家
-    def has_partner_player(self):
-        table_switch_conditions = self.global_var_manager.get_value('table_switch_conditions')
-        if not table_switch_conditions:
-            table_switch_conditions = DEFAULT_TABLE_SWITCH_CONDITIONS
-
-        GANG_COLORS = table_switch_conditions.get('partner_player_colors',
-                                                  DEFAULT_TABLE_SWITCH_CONDITIONS.get("partner_player_colors"))
-
-        ## 通过判断player_marks中是否有紫色玩家，判断是否有伙伴玩家
-        player_marks = self.player_marks
-        for position_l, color in player_marks.items():
-            if color in GANG_COLORS and position_l != 'L6':
-               return True
-        return False

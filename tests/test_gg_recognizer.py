@@ -21,7 +21,6 @@ def test_process_blank_frame_returns_result_without_raising():
     recognizer = create_recognizer()
     game = recognizer.create_game(replay_game_config("1700000000000_abc123"), False)
     assert game.image_need_resend is False
-    assert game.redis is None
 
     buffer = io.BytesIO()
     Image.new("RGB", (520, 933), (20, 60, 30)).save(buffer, format="PNG")

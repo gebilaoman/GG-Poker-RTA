@@ -45,12 +45,6 @@ class GlobalVarManager:
     def get_db(self):
         return self.get_value('db')
 
-    def set_redis(self, redis):
-        self.set_value('redis', redis)
-
-    def get_redis(self):
-        return self.get_value('redis')
-
     def set_cn_ocr(self, cn_ocr: CnOcr):
         self.set_value('cn_ocr', cn_ocr)
 

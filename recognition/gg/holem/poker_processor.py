@@ -297,7 +297,7 @@ class PokerProcessor:
             position: Player position
             small_blind: Small blind position (unused)
             big_blind: Big blind position (unused)
-            existing_player: Existing player data from Redis
+            existing_player: Existing player data
         """
         # Only initialize blinds if there's no existing betting history
         position_flag = player.get('position_flag')
