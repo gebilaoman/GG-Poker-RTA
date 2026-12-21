@@ -24,7 +24,7 @@ from decision.hand_cache import HandCache
 from decision.postflop import classify_spot, flop_tree_request, node_path, real_amount
 from decision.postflop_cache import COVERAGE_PATH, QUERY_PATH, is_covered, root_request, walk_to_hero
 from decision.selector import fit_amount, select
-from decision.translator import TranslateError, choose_preflop_pack, preflop_request
+from decision.translator import PREFLOP_PACK, TranslateError, preflop_request
 from infra.config import PokeraiConfig
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class PokeraiDecisionProvider:
         if ctx.street != "preflop":
             return fallback_decision(ctx, FallbackReason.UNSUPPORTED_STREET, ctx.street)
 
-        body = preflop_request(ctx, self._config.pack_40bb_threshold_bb)
+        body = preflop_request(ctx)
         data = self._client.post(PREFLOP_PATH, body, timeout_s=self._config.decision_timeout_s)
         decision = select(data.get("strategy") or [])
         if decision is None:
@@ -108,7 +108,7 @@ class PokeraiDecisionProvider:
             return fallback_decision(ctx, FallbackReason.NO_HERO_CARDS)
         deadline = time.monotonic() + self._config.decision_timeout_s
         spot = classify_spot(ctx)
-        body = flop_tree_request(ctx, spot, self._config.pack_40bb_threshold_bb)
+        body = flop_tree_request(ctx, spot)
         tree = self._paid_once(ctx, FLOP_TREE_PATH, body, self._config.decision_timeout_s)
         path = node_path(ctx, tree.get("nodes") or [], float(tree.get("pot") or 0))
         token = next(n["token"] for n in tree["nodes"] if n.get("node") == path)
@@ -122,7 +122,7 @@ class PokeraiDecisionProvider:
             return fallback_decision(ctx, FallbackReason.NO_HERO_CARDS)
         deadline = time.monotonic() + self._config.postflop_timeout_s
         spot = classify_spot(ctx)
-        pack = choose_preflop_pack(ctx, self._config.pack_40bb_threshold_bb)
+        pack = PREFLOP_PACK
         items = self._coverage.get_or_fetch(("coverage", ctx.board[:6], pack),
                                             lambda: self._fetch_coverage(ctx.board[:6], pack, deadline))
         if not is_covered(items, spot, pack):

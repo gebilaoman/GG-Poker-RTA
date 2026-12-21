@@ -21,8 +21,7 @@ from decision.fallback import FallbackReason
 TOLERANCE_BB = 0.05
 UNKNOWN_STACK_BB = 999  # 识别不到筹码时的占位值
 
-PACK_DEFAULT = "6max"
-PACK_SHORT = "6max_RC_40bb"
+PREFLOP_PACK = "6max_RC_40bb"  # 固定 40BB：preflop、flop、turn、river 都用这个
 
 FIRST_ORBIT = ("UTG", "MP", "CO", "BTN")
 ALLIN_ACTIONS = ("all_in", "legal allin", "illegal allin")
@@ -45,23 +44,6 @@ def _round(x: float) -> float:
 
 def _known(stack: Optional[float]) -> bool:
     return stack is not None and stack < UNKNOWN_STACK_BB
-
-
-def effective_stack_bb(ctx: DecisionContext) -> Optional[float]:
-    """hero 和对手中最大筹码取小。识别不到时返回 None。"""
-    hero = ctx.init_stacks_bb.get(ctx.hero_position)
-    others = [v for k, v in ctx.init_stacks_bb.items()
-              if k != ctx.hero_position and k in ctx.active_positions and _known(v)]
-    if not _known(hero) or not others:
-        return None
-    return min(hero, max(others))
-
-
-def choose_preflop_pack(ctx: DecisionContext, short_threshold_bb: float) -> str:
-    eff = effective_stack_bb(ctx)
-    if eff is not None and eff < short_threshold_bb:
-        return PACK_SHORT
-    return PACK_DEFAULT
 
 
 def _with_empty_seat_folds(ctx: DecisionContext, actions: List[ActionRecord]) -> List[ActionRecord]:
@@ -101,7 +83,7 @@ def _next_to_act(last_position: str, folded: set, allin: set) -> Optional[str]:
     return None
 
 
-def preflop_request(ctx: DecisionContext, short_threshold_bb: float = 60.0) -> Dict[str, Any]:
+def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
     """生成 POST /v1/gto/preflop 的请求体。不满足条件时抛 TranslateError。"""
     if ctx.street != "preflop":
         raise TranslateError(FallbackReason.UNSUPPORTED_STREET, ctx.street)
@@ -198,6 +180,6 @@ def preflop_request(ctx: DecisionContext, short_threshold_bb: float = 60.0) -> D
     return {
         "hole_cards": ctx.hole_cards,
         "positions": {"hero": ctx.hero_position},
-        "preflop_pack": choose_preflop_pack(ctx, short_threshold_bb),
+        "preflop_pack": PREFLOP_PACK,
         "preflop_actions": out,
     }

@@ -42,9 +42,9 @@ def test_srp_spot():
     assert (spot.pot_type, spot.positions, spot.hero_is_oop) == (
         "SRP", {"hero": "BTN", "raiser": "UTG", "caller": "BTN"}, False)
     assert street_start_pot(ctx) == 7.5
-    assert flop_tree_request(ctx, spot, 60) == {
+    assert flop_tree_request(ctx, spot) == {
         "board": "Qc3h3c", "pot_type": "SRP", "positions": {"hero": "BTN", "raiser": "UTG", "caller": "BTN"},
-        "preflop_pack": "6max"}
+        "preflop_pack": "6max_RC_40bb"}
 
 
 def test_3bet_4bet_and_limp_spots():

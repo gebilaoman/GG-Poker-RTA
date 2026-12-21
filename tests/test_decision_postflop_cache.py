@@ -11,7 +11,7 @@ from decision_samples import six_max
 from infra.config import PokeraiConfig
 from test_decision_postflop import SRP_PRE, flop_act
 
-COVERAGE = {"items": [{"preflop_pack": "6max", "board": "3c3dQc", "pot_type": "SRP",
+COVERAGE = {"items": [{"preflop_pack": "6max_RC_40bb", "board": "3c3dQc", "pot_type": "SRP",
                        "positions": {"raiser": "UTG", "caller": "BTN", "hero": "UTG"}}], "next_cursor": None}
 
 

@@ -51,7 +51,7 @@ def test_preflop_calls_api_once():
     d = provider(client).decide(ctx())
     assert d.source == "pokerai"
     assert d.action in ("raise", "call")
-    assert d.detail == "Raise 6max"
+    assert d.detail == "Raise 6max_RC_40bb"
     path, body, timeout_s, retry = client.calls[0]
     assert (path, timeout_s, retry) == ("/v1/gto/preflop", 3, False)
     assert body["positions"] == {"hero": "MP"}

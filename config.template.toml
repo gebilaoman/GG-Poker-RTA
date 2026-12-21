@@ -19,8 +19,6 @@ base_url = "https://pokerai.bet"
 decision_timeout_s = 4
 # turn、river 单次决策的总时间（秒）。持久缓存每个请求约 1.5–3.5 秒，一次决策要连续请求 3–5 次。
 postflop_timeout_s = 12
-# 有效筹码小于这个值（BB）时，preflop 和 flop 用 6max_RC_40bb。
-pack_40bb_threshold_bb = 60
 
 [capture]
 interval_ms = 100

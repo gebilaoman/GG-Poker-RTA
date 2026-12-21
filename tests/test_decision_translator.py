@@ -21,7 +21,7 @@ def test_open_raise_spot():
     assert req == {
         "hole_cards": "Qc3h",
         "positions": {"hero": "MP"},
-        "preflop_pack": "6max",
+        "preflop_pack": "6max_RC_40bb",
         "preflop_actions": [
             {"position": "SB", "action": "small blind", "amount": 0.5},
             {"position": "BB", "action": "big blind", "amount": 1.0},
@@ -48,12 +48,6 @@ def test_empty_seats_fold_in_order():
     req = request(result("BTN", history, players))
     assert [(a["position"], a["action"]) for a in req["preflop_actions"]] == [
         ("SB", "small blind"), ("BB", "big blind"), ("UTG", "raise"), ("MP", "fold"), ("CO", "fold")]
-
-
-def test_short_stack_uses_40bb_pack():
-    blinds = [act("SB", "blind", 0.5, 44.5, 0.5), act("BB", "blind", 1.0, 44.0, 1.5)]
-    assert request(six_max("UTG", blinds, stack=45))["preflop_pack"] == "6max_RC_40bb"
-    assert request(six_max("UTG", blinds, stack=45), short_threshold_bb=40)["preflop_pack"] == "6max"
 
 
 def test_allin_over_bet_is_raise_with_flag():

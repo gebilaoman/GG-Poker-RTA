@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from decision.context import POSITIONS, ActionRecord, DecisionContext, commit_total, street_commitments
 from decision.fallback import FallbackReason
-from decision.translator import ALLIN_ACTIONS, TranslateError, choose_preflop_pack
+from decision.translator import ALLIN_ACTIONS, PREFLOP_PACK, TranslateError
 
 AGGRESSIVE = ("raise",) + ALLIN_ACTIONS
 
@@ -123,14 +123,14 @@ def street_start_pot(ctx: DecisionContext, street: Optional[str] = None) -> floa
     return pot
 
 
-def flop_tree_request(ctx: DecisionContext, spot: PostflopSpot, short_threshold_bb: float) -> Dict[str, Any]:
+def flop_tree_request(ctx: DecisionContext, spot: PostflopSpot) -> Dict[str, Any]:
     if len(ctx.board) != 6:
         raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED, f"公共牌 {ctx.board!r} 不是 3 张")
     return {
         "board": ctx.board,
         "pot_type": spot.pot_type,
         "positions": spot.positions,
-        "preflop_pack": choose_preflop_pack(ctx, short_threshold_bb),
+        "preflop_pack": PREFLOP_PACK,
     }
 
 
