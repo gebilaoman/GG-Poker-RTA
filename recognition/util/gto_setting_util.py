@@ -1,42 +1,6 @@
 from recognition.util.global_var_manager import get_global_var_manager
 from typing import Dict
 
-def get_use_solver_suggestion() -> bool:
-    """
-    获取gto_setting中useSolverSuggestion的值，如果不存在则返回False。
-    """
-    global_var_manager = get_global_var_manager()
-    gto_setting = global_var_manager.get_value('gto_setting')
-    if gto_setting and isinstance(gto_setting, dict):
-        return gto_setting.get('useSolverSuggestion', False)
-    return False
-
-def is_real_time_compute_all_enabled() -> bool:
-    """
-    如果"ALL_IN_MEMORY"在solverMode列表中，则返回True，启用实时计算。
-    """
-    global_var_manager = get_global_var_manager()
-    gto_setting = global_var_manager.get_value('gto_setting')
-    if gto_setting and isinstance(gto_setting, dict):
-        solver_mode = gto_setting.get('solverMode')
-        if isinstance(solver_mode, list):
-            return "ALL_IN_MEMORY" in solver_mode
-    return False
-
-## solverMode : ["ALL_IN_MEMORY","FLOP_JSON"]
-
-def get_solver_mode() -> list:
-    """
-    获取gto_setting中的solverMode列表，如果不存在则返回空列表。
-    """
-    global_var_manager = get_global_var_manager()
-    gto_setting = global_var_manager.get_value('gto_setting')
-    if gto_setting and isinstance(gto_setting, dict):
-        return gto_setting.get('solverMode', [])
-    return []
-
-#
-
 def get_game_stake_level() -> str:
     """
     获取gto_setting中gameConfig.gameStakeLevel的值，如果不存在则返回"0.01/0.02"。

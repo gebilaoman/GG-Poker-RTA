@@ -16,7 +16,6 @@ from recognition.gg.holem.gg_ocr_util import ocr_decompose_full_image_serial
 from recognition.gg.holem.gg_result_util import build_gg_result, maintain_partner_mapping, rebuild_gang_players_skeleton
 from recognition.gg.holem.response_util import ResponseUtil
 from recognition.util.global_var_manager import get_global_var_manager
-from recognition.util.gto_setting_util import get_use_solver_suggestion, get_solver_mode
 from recognition.util.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -577,14 +576,6 @@ def process_and_save_file_v3(game: GGGame, file_binary, file_base_name, user_nam
                 console_handler.handle_cancel_waiting(token, game.trace_id)
             # 接口调用后立即重置flag避免重复调用
             game.need_cancel_waiting_blinds = False
-
-        # 记录新一局触发释放 solver
-        try:
-            if game.new_game and get_use_solver_suggestion():
-                solver_mode = get_solver_mode()
-                console_handler.release_solver(token, game.trace_id, {}, solver_mode)
-        except Exception as e:
-            logger.error(f"[{game.trace_id}] Error evaluating release_solver condition: {e}")
 
         # logger.info(f"result_json===>{json.dumps(result_json)}")
         return result_json

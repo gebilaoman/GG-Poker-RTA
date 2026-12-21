@@ -33,9 +33,5 @@ class ConsoleHandler:
         self._skip(trace_id, "请求 GTO 分析")
         return None
 
-    def release_solver(self, token, trace_id, game_state, solver_mode, callback=None, max_retries=3,
-                       retry_delay=0.1, request_id=None):
-        self._skip(trace_id, "释放 solver")
-
 
 console_handler_instance = ConsoleHandler()
