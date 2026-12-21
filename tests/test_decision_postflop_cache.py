@@ -5,14 +5,11 @@ import pytest
 from decision.client import ApiError
 from decision.context import context_from_result
 from decision.fallback import FallbackReason
-from decision.postflop_cache import COVERAGE_PATH, QUERY_PATH
+from decision.postflop_cache import QUERY_PATH
 from decision.provider import PokeraiDecisionProvider
 from decision_samples import six_max
 from infra.config import PokeraiConfig
 from test_decision_postflop import SRP_PRE, flop_act
-
-COVERAGE = {"items": [{"preflop_pack": "6max_RC_40bb", "board": "3c3dQc", "pot_type": "SRP",
-                       "positions": {"raiser": "UTG", "caller": "BTN", "hero": "UTG"}}], "next_cursor": None}
 
 
 def child(action, node, **kw):
@@ -38,14 +35,9 @@ NODES = {
 
 
 class CacheClient:
-    def __init__(self, covered=True, root_error=None):
-        self.covered = covered
+    def __init__(self, root_error=None):
         self.root_error = root_error
         self.calls = []
-
-    def get(self, path, params, timeout_s, retry=True):
-        self.calls.append(("GET", path, params))
-        return COVERAGE if self.covered else {"items": [], "next_cursor": None}
 
     def post(self, path, body, timeout_s, retry=False):
         assert path == QUERY_PATH
@@ -92,14 +84,6 @@ def test_paid_requests_are_not_repeated_in_same_hand():
     roots = [c for c in client.calls if c[0] == "POST" and c[1] == "root"]
     cards = [c for c in client.calls if c[0] == "POST" and "turn_card" in c[2]]
     assert len(roots) == 1 and len(cards) == 1
-    assert len([c for c in client.calls if c[0] == "GET"]) == 1
-
-
-def test_not_covered_does_not_pay():
-    client = CacheClient(covered=False)
-    d = make(client).decide(turn_ctx([flop_act("UTG", "check", 0)]))
-    assert d.fallback_reason == "CACHE_MISS"
-    assert all(c[0] == "GET" for c in client.calls)
 
 
 def test_root_miss_is_cached():

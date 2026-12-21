@@ -6,7 +6,7 @@
 - 每条街结束是 chance 节点：用它的 token 加 turn_card / river_card 选牌，各扣 1 次。
 
 和 flop 树一样，缓存树的下注尺寸是固定模型，牌桌上的下注按底池比例匹配最接近的子节点。
-先用免费的 coverage 接口确认有这个根，再付费查询。
+没有缓存的根返回 404，也扣 1 次配额。
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from decision.postflop import PostflopSpot, action_sizing
 from decision.translator import ALLIN_ACTIONS, TranslateError
 
 QUERY_PATH = "/v1/gto/postflop/cache/query"
-COVERAGE_PATH = "/v1/gto/postflop/cache/coverage"
 
 STREETS = ("flop", "turn", "river")
 CARD_FIELD = {"turn": "turn_card", "river": "river_card"}
@@ -36,16 +35,6 @@ def root_request(ctx: DecisionContext, spot: PostflopSpot, pack: str) -> Dict[st
         "preflop_pack": pack,
         "hole_cards": ctx.hole_cards,
     }
-
-
-def is_covered(items: List[Dict[str, Any]], spot: PostflopSpot, pack: str) -> bool:
-    """coverage 列表里有没有这个底池类型和位置组合（不看 hero）。"""
-    want = {k: v for k, v in spot.positions.items() if k != "hero"}
-    for item in items:
-        got = {k: v for k, v in (item.get("positions") or {}).items() if k != "hero"}
-        if item.get("pot_type") == spot.pot_type and got == want and item.get("preflop_pack", pack) == pack:
-            return True
-    return False
 
 
 def match_child(children: List[Dict[str, Any]], ctx: DecisionContext, street: str, index: int,
