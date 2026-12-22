@@ -186,12 +186,17 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
         if item:
             out.append(item)
 
+    # hero 自己补的盲注不发给接口，按普通的第一次行动处理。
+    # GG 的"加注到"金额已经包含补的盲注，所以接口返回的加注额可以直接用
+    posted.pop(ctx.hero_position, None)
     if posted:
         raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED, f"{'、'.join(posted)} 补盲后还没有行动")
     if all(p in folded for p in POSITIONS if p != ctx.hero_position):
         raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED, "其他人都已弃牌")
     # 行动记录要完整：下一个行动的人是 hero
-    nxt = _next_to_act(records[-1].position, folded, allin)
+    # 补的盲注不算一次行动：从最后一条真正的行动往后数
+    last = next(a for i, a in reversed(list(enumerate(records))) if i < 2 or a.action != "blind")
+    nxt = _next_to_act(last.position, folded, allin)
     if nxt != ctx.hero_position:
         raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED,
                              f"下一个行动的是 {nxt}，不是 hero {ctx.hero_position}（行动记录不完整）")

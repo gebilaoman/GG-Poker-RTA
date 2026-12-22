@@ -133,3 +133,10 @@ def test_posted_blind_then_raise_keeps_total():
 def test_posted_blind_then_fold_is_not_supported():
     history = BLINDS + [act("UTG", "blind", 1.0, 99.0, 2.5), act("UTG", "fold", 0, 99.0, 2.5)]
     assert reason(six_max("MP", history)) == FallbackReason.LOCAL_VALIDATION_FAILED
+
+
+def test_hero_posted_blind_is_not_sent():
+    # 实测：hero 在 UTG 补大盲，轮到 hero 时需跟 0
+    history = BLINDS + [act("UTG", "blind", 1.0, 99.0, 2.5)]
+    acts = [(a["position"], a["action"], a.get("amount")) for a in request(six_max("UTG", history))["preflop_actions"]]
+    assert acts == [("SB", "small blind", 0.5), ("BB", "big blind", 1.0)]
