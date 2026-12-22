@@ -25,6 +25,7 @@ from capture.window_config_filter import split_configs_by_live_window_titles
 from decision.context import Decision, DecisionContext, context_from_result
 from decision.provider import DecisionProvider
 from engine.bus import ActionExecuted, CaptureStatus, DecisionMade, Message
+from infra.live_log import click_line, decision_line, frame_summary, live_logger
 from executor.plan import plan_click
 from executor.vmos_executor import VmosExecutor
 from screen.manager import get_worker_manager
@@ -868,13 +869,21 @@ class CaptureService:
             return
         ctx = context_from_result(result_json, trace_id=state.trace_id)
         state.current_decision_key = ctx.decision_key if ctx else None
+        summary = frame_summary(result_json, ctx.to_call_bb if ctx else None)
+        if summary and summary != state.last_live_summary:
+            state.last_live_summary = summary
+            live_logger.info(f"[{state.trace_window_alias or state.trace_id}] {summary}")
         if ctx is None or ctx.decision_key == state.last_decision_key:
             return
         state.last_decision_key = ctx.decision_key
         raise_available = bool((result_json.get('result') or {}).get('is_raise_button_available', True))
 
         async def run() -> None:
+            started = time.monotonic()
             decision = await asyncio.to_thread(self._decision_provider.decide, ctx)
+            live_logger.info(f"[{state.trace_window_alias or ctx.trace_id}] " + decision_line(
+                ctx.street, decision.action, decision.amount_bb, decision.allin, decision.source,
+                decision.fallback_reason, decision.detail, time.monotonic() - started))
             self._emit(DecisionMade(
                 trace_id=ctx.trace_id, game_id=ctx.game_id, street=ctx.street,
                 hero_position=ctx.hero_position, hole_cards=ctx.hole_cards, board=ctx.board,
@@ -892,9 +901,13 @@ class CaptureService:
         if self._executor is None or not state.is_auto_service:
             return
 
+        started = time.monotonic()
+
         def report(kind: str, amount_text: str, ok: bool, detail: str) -> None:
             log = logger.info if ok else logger.warning
             log(f"[{ctx.trace_id}] 点击 {ctx.game_id} {ctx.street} {kind} {amount_text} → {detail}")
+            live_logger.info(f"[{state.trace_window_alias or ctx.trace_id}] "
+                             + click_line(kind, amount_text, ok, detail, time.monotonic() - started))
             self._emit(ActionExecuted(trace_id=ctx.trace_id, game_id=ctx.game_id, street=ctx.street, kind=kind,
                                       amount_text=amount_text, ok=ok, detail=detail, at=time.time()))
 

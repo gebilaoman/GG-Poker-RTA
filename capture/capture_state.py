@@ -53,6 +53,7 @@ class CaptureState:
         self.decision_task = None
         # 最近一帧的决策点；不是 hero 回合时为 None。点击前用它确认牌局没变
         self.current_decision_key = None
+        self.last_live_summary = None  # 实时日志：上一条识别摘要
 
     def window_changed(self, window_info: WindowInfo) -> bool:
         """检查窗口位置或大小是否发生变化"""

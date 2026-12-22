@@ -14,6 +14,7 @@ from engine.bus import MessageQueue
 from engine.engine import Engine
 from infra.alert import FeishuAlert
 from infra.config import load_config
+from infra.live_log import setup_live_log
 from infra.logging_setup import add_ui_sink, setup_logging
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,7 @@ def main() -> int:
 
     messages = MessageQueue()
     setup_logging(paths.logs_dir())
+    setup_live_log(paths.logs_dir())
     config = load_config(paths.config_path(), paths.config_template_path())
     logger.info("数据目录：%s", paths.data_dir())
     if config.app.show_log:
