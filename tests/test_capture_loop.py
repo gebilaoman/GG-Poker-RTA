@@ -305,7 +305,7 @@ def test_auto_clicks_current_spot():
 
     calls, done = _auto_case()
     assert calls == [("1700000000000_abc123", ClickPlan("raise", "2.5"))]
-    assert (done[0].kind, done[0].amount_text, done[0].ok) == ("raise", "3", True)
+    assert (done[0].kind, done[0].amount_text, done[0].ok) == ("raise", "2.5", True)
 
 
 def test_suggest_mode_does_not_click():
