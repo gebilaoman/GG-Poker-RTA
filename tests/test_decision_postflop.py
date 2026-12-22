@@ -47,7 +47,7 @@ def test_srp_spot():
         "preflop_pack": "6max_RC_40bb"}
 
 
-def test_3bet_4bet_and_limp_spots():
+def test_3bet_4bet_spots_and_limp_unsupported():
     pre3 = BLINDS + FOLDS("UTG", "MP") + [act("CO", "raise", 2.5, 97.5, 4.0)] + [
         act("BTN", "raise", 8.0, 92.0, 12.0)] + FOLDS("SB", "BB") + [act("CO", "call", 5.5, 92.0, 17.5)]
     assert classify_spot(flop_ctx("CO", pre=pre3)).positions == {"hero": "CO", "raiser": "CO", "three_bettor": "BTN"}
@@ -55,7 +55,9 @@ def test_3bet_4bet_and_limp_spots():
     spot = classify_spot(flop_ctx("BTN", pre=pre4))
     assert (spot.pot_type, spot.positions) == ("4BET", {"hero": "BTN", "raiser": "CO", "three_bettor": "BTN"})
     limp = BLINDS + FOLDS("UTG", "MP", "CO", "BTN") + [act("SB", "call", 0.5, 99.0, 2.0)]
-    assert classify_spot(flop_ctx("BB", pre=limp)).positions == {"hero": "BB", "limper": "SB"}
+    with pytest.raises(TranslateError) as e:
+        classify_spot(flop_ctx("BB", pre=limp))
+    assert e.value.reason == FallbackReason.UNSUPPORTED_POT_TYPE
 
 
 @pytest.mark.parametrize("pre,reason", [

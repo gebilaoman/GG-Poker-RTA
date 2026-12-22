@@ -25,7 +25,7 @@ AGGRESSIVE = ("raise",) + ALLIN_ACTIONS
 
 @dataclass(frozen=True)
 class PostflopSpot:
-    pot_type: str                   # SRP / 3BET / 4BET / LIMP
+    pot_type: str                   # SRP / 3BET / 4BET
     positions: Dict[str, str]       # 和 flop/tree 的 positions 相同
     hero: str
     villain: str
@@ -72,10 +72,8 @@ def classify_spot(ctx: DecisionContext) -> PostflopSpot:
     raisers = _preflop_raisers(ctx.actions)
     pair = {hero, villain}
     if not raisers:
-        if "BB" not in pair:
-            raise TranslateError(FallbackReason.UNSUPPORTED_POT_TYPE, "无加注底池但 BB 不在翻后")
-        limper = villain if hero == "BB" else hero
-        return PostflopSpot("LIMP", {"hero": hero, "limper": limper}, hero, villain, hero_is_oop)
+        # 40BB 包没有 LIMP 底池的数据（availability 全部 unavailable），不发请求
+        raise TranslateError(FallbackReason.UNSUPPORTED_POT_TYPE, "LIMP 底池：40BB 包没有数据")
 
     # 有人平跟后再加注（加注孤立平跟者）也按加注次数归类：平跟的钱只是让底池多了约 1BB，
     # 翻后按底池比例匹配下注尺寸，影响很小
