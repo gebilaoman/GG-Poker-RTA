@@ -56,7 +56,20 @@ def frame_summary(result: Dict[str, Any], to_call_bb: Optional[float] = None) ->
     ]
     if result.get("hero_my_turn"):
         parts.append("轮到 hero" + (f"，需跟 {to_call_bb:g}BB" if to_call_bb is not None else ""))
+        parts.append(actions_text(detail.get("update_action_history") or []))
     return " | ".join(parts)
+
+
+def actions_text(actions: Any) -> str:
+    """例如：SB blind 0.5, BB blind 1, UTG raise 3；街变化时加街名。"""
+    out, street = [], None
+    for a in actions:
+        if a.get("street") != street:
+            street = a.get("street")
+            out.append(f"[{street}]")
+        amount = a.get("amount")
+        out.append(f"{a.get('position')} {a.get('action')}" + (f" {amount:g}" if isinstance(amount, (int, float)) and amount else ""))
+    return " ".join(out)
 
 
 def decision_line(street: str, action: str, amount_bb: Optional[float], allin: bool, source: str,

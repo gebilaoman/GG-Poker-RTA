@@ -10,7 +10,8 @@ def test_frame_summary():
     r = six_max("MP", BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5)], game_id="1797000000001")
     line = frame_summary(r, to_call_bb=3.0)
     assert line == ("识别 #1797000000001 preflop | hero MP Qc3h 100BB | 公共牌 - | "
-                    "有牌 SB BB UTG MP CO BTN | 行动 3 条 | 轮到 hero，需跟 3BB")
+                    "有牌 SB BB UTG MP CO BTN | 行动 3 条 | 轮到 hero，需跟 3BB | "
+                    "[preflop] SB blind 0.5 BB blind 1 UTG raise 3")
     assert frame_summary({"game_id": None}) is None
 
 
