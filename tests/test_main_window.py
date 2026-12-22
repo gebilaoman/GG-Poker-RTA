@@ -136,3 +136,15 @@ def test_latest_decision_is_shown_in_row(window):
                                  source="fallback", fallback_reason="UNSUPPORTED_STREET"))
     assert win.config_table.item(0, 6).text() == "flop MP AhKh | 3h3cQc → 过牌（兜底：UNSUPPORTED_STREET）"
     assert win.config_table.item(1, 6).text() == ""
+
+
+def test_action_text():
+    from engine.bus import ActionExecuted
+    from ui.main_window import action_text
+
+    def m(kind, amount, ok, detail=""):
+        return ActionExecuted("t1", "1", "flop", kind, amount, ok, detail, 0.0)
+
+    assert action_text(m("raise", "6", True)) == "已点击 加注 6BB"
+    assert action_text(m("fold", "", False, "任务失败 (-1,)")) == "点击失败 弃牌：任务失败 (-1,)"
+    assert action_text(m("", "", False, "没有 padCode，不点击")) == "未点击：没有 padCode，不点击"

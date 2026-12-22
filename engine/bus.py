@@ -101,7 +101,21 @@ class DecisionMade:
     at: float
 
 
-Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, WorkerStatus, LogLine, DecisionMade]
+@dataclass(frozen=True)
+class ActionExecuted:
+    """AUTO 模式按决策点击云手机的结果。"""
+
+    trace_id: str
+    game_id: str
+    street: str
+    kind: str          # fold / check_call / raise / all_in；没点击时为空
+    amount_text: str   # raise 时输入的金额（BB）
+    ok: bool
+    detail: str
+    at: float
+
+
+Message = Union[WindowsFound, ConfigsChanged, CaptureStatus, WorkerStatus, LogLine, DecisionMade, ActionExecuted]
 
 
 # ---------- 界面 → 引擎 ----------

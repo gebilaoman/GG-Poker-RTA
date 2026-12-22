@@ -267,3 +267,53 @@ def test_hero_turn_requests_decision_once_per_spot(data_dir, wm, tmp_path):
     assert [(c.hero_position, len(c.actions)) for c in provider.contexts] == [("UTG", 2), ("MP", 3)]
     made = [m for m in emitted if isinstance(m, DecisionMade)]
     assert (made[0].trace_id, made[0].action, made[0].amount_bb, made[0].source) == ("t1", "raise", 3.0, "pokerai")
+
+
+# ---------- AUTO 点击 ----------
+
+
+class RecordingExecutor:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, pad_code, plan):
+        from executor.vmos_executor import ClickResult
+
+        self.calls.append((pad_code, plan))
+        return ClickResult(True, "已执行", (11,), (3,))
+
+
+def _auto_case(is_auto=True, pad_code="1700000000000_abc123", key_changed=False, decision=None):
+    from capture.capture_state import CaptureState
+    from decision.context import Decision, context_from_result
+    from decision_samples import BLINDS, six_max
+    from engine.bus import ActionExecuted
+
+    executor, emitted = RecordingExecutor(), []
+    service = CaptureService(setting_service=SettingService(), screen=FakeScreen(), emit=emitted.append,
+                             recognizer=HeroTurnRecognizer(), executor=executor)
+    ctx = context_from_result(six_max("UTG", list(BLINDS)), trace_id="t1")
+    state = CaptureState()
+    state.is_auto_service, state.pad_code = is_auto, pad_code
+    state.current_decision_key = None if key_changed else ctx.decision_key
+    asyncio.run(service._execute_decision(state, ctx, decision or Decision("raise", 2.5), True))
+    return executor.calls, [m for m in emitted if isinstance(m, ActionExecuted)]
+
+
+def test_auto_clicks_current_spot():
+    from executor.plan import ClickPlan
+
+    calls, done = _auto_case()
+    assert calls == [("1700000000000_abc123", ClickPlan("raise", "3"))]
+    assert (done[0].kind, done[0].amount_text, done[0].ok) == ("raise", "3", True)
+
+
+def test_suggest_mode_does_not_click():
+    calls, done = _auto_case(is_auto=False)
+    assert calls == [] and done == []
+
+
+def test_changed_spot_or_missing_pad_is_not_clicked():
+    for kw in ({"key_changed": True}, {"pad_code": None}):
+        calls, done = _auto_case(**kw)
+        assert calls == [] and len(done) == 1 and not done[0].ok and done[0].kind == ""

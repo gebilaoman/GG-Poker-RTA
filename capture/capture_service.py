@@ -22,9 +22,11 @@ from capture.capture_state import CaptureState
 from capture.models import WindowInfo
 from capture.setting_service import SettingService
 from capture.window_config_filter import split_configs_by_live_window_titles
-from decision.context import context_from_result
+from decision.context import Decision, DecisionContext, context_from_result
 from decision.provider import DecisionProvider
-from engine.bus import CaptureStatus, DecisionMade, Message
+from engine.bus import ActionExecuted, CaptureStatus, DecisionMade, Message
+from executor.plan import plan_click
+from executor.vmos_executor import VmosExecutor
 from screen.manager import get_worker_manager
 from infra.trace_logger import TraceLogger
 from recognition import Recognizer, create_recognizer
@@ -54,6 +56,7 @@ class CaptureService:
         capture_interval_ms: int = CAPTURE_INTERVAL_MS,
         debug: bool = False,
         decision_provider: Optional[DecisionProvider] = None,
+        executor: Optional[VmosExecutor] = None,
     ):
         self.capture_states: Dict[str, CaptureState] = {}  # 使用 trace_id 作为键
         self.setting_service = setting_service or SettingService()
@@ -63,6 +66,8 @@ class CaptureService:
         self._recognizer: Recognizer = recognizer or create_recognizer()
         # 为 None 时不做决策
         self._decision_provider = decision_provider
+        # 为 None 时不点击（config.toml [executor] click_enabled = false）
+        self._executor = executor
         self.capture_interval_ms = capture_interval_ms
         # config.toml [capture] debug：打开后所有窗口都按调试模式捕获
         self.debug = debug
@@ -862,9 +867,11 @@ class CaptureService:
         if self._decision_provider is None or result_json.get('duplicate'):
             return
         ctx = context_from_result(result_json, trace_id=state.trace_id)
+        state.current_decision_key = ctx.decision_key if ctx else None
         if ctx is None or ctx.decision_key == state.last_decision_key:
             return
         state.last_decision_key = ctx.decision_key
+        raise_available = bool((result_json.get('result') or {}).get('is_raise_button_available', True))
 
         async def run() -> None:
             decision = await asyncio.to_thread(self._decision_provider.decide, ctx)
@@ -875,8 +882,35 @@ class CaptureService:
                 source=decision.source, fallback_reason=decision.fallback_reason,
                 detail=decision.detail, at=time.time(),
             ))
+            await self._execute_decision(state, ctx, decision, raise_available)
 
         state.decision_task = asyncio.create_task(run())
+
+    async def _execute_decision(self, state: CaptureState, ctx: DecisionContext, decision: Decision,
+                                raise_available: bool) -> None:
+        """AUTO 模式：按决策点击云手机。牌局已经变化时不点击。"""
+        if self._executor is None or not state.is_auto_service:
+            return
+
+        def report(kind: str, amount_text: str, ok: bool, detail: str) -> None:
+            log = logger.info if ok else logger.warning
+            log(f"[{ctx.trace_id}] 点击 {ctx.game_id} {ctx.street} {kind} {amount_text} → {detail}")
+            self._emit(ActionExecuted(trace_id=ctx.trace_id, game_id=ctx.game_id, street=ctx.street, kind=kind,
+                                      amount_text=amount_text, ok=ok, detail=detail, at=time.time()))
+
+        if not state.pad_code:
+            report("", "", False, "没有 padCode，不点击")
+            return
+        if state.current_decision_key != ctx.decision_key:
+            report("", "", False, f"牌局已变化（{state.current_decision_key}），不点击")
+            return
+        try:
+            plan = plan_click(decision, ctx, raise_available)
+        except ValueError as e:
+            report("", "", False, str(e))
+            return
+        result = await asyncio.to_thread(self._executor.execute, state.pad_code, plan)
+        report(plan.kind, plan.amount_text, result.ok, result.detail)
 
     # ---------- 界面消息 ----------
 

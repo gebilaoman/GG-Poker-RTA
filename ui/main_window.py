@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from engine.bus import (
+    ActionExecuted,
     CaptureStatus,
     DecisionMade,
     CheckPermissions,
@@ -78,6 +79,19 @@ def decision_text(m: DecisionMade) -> str:
     return text
 
 
+CLICK_NAMES = {"fold": "弃牌", "check_call": "过牌/跟注", "raise": "加注", "all_in": "全下"}
+
+
+def action_text(m: ActionExecuted) -> str:
+    """例如：已点击 加注 6BB；没点击或失败时写出原因。"""
+    name = CLICK_NAMES.get(m.kind, m.kind)
+    if m.amount_text:
+        name += f" {m.amount_text}BB"
+    if not m.kind:
+        return f"未点击：{m.detail}"
+    return f"已点击 {name}" if m.ok else f"点击失败 {name}：{m.detail}"
+
+
 def _placeholder_box(title: str, text: str) -> QGroupBox:
     box = QGroupBox(title)
     layout = QVBoxLayout(box)
@@ -104,6 +118,7 @@ class MainWindow(QMainWindow):
         self._configs: list[ConfigView] = []
         self._running: dict[str, CaptureStatus] = {}  # trace_id → 正在捕获的状态
         self._decisions: dict[str, DecisionMade] = {}  # trace_id → 最近一次决策
+        self._actions: dict[str, ActionExecuted] = {}  # trace_id → 最近一次点击
         self._searching = False  # 查找期间禁用"查找窗口"
 
         self.setWindowTitle("GV VMOS 助手")
@@ -258,6 +273,10 @@ class MainWindow(QMainWindow):
             self._append_log(message)
         elif isinstance(message, DecisionMade):
             self._decisions[message.trace_id] = message
+            self._actions.pop(message.trace_id, None)
+            self._fill_table()
+        elif isinstance(message, ActionExecuted):
+            self._actions[message.trace_id] = message
             self._fill_table()
 
     def _on_windows_found(self, message: WindowsFound) -> None:
@@ -281,6 +300,14 @@ class MainWindow(QMainWindow):
         self._fill_table()
         self._update_controls()
 
+    def _suggestion_text(self, trace_id: str) -> str:
+        if trace_id not in self._decisions:
+            return ""
+        text = decision_text(self._decisions[trace_id])
+        if trace_id in self._actions:
+            text += f"｜{action_text(self._actions[trace_id])}"
+        return text
+
     def _fill_table(self) -> None:
         table = self.config_table
         table.setRowCount(len(self._configs))
@@ -294,7 +321,7 @@ class MainWindow(QMainWindow):
                 f"{w.width}×{w.height}",
                 "自动执行" if config.is_auto_service else "仅建议",
                 "● 运行中" if running else "未运行",
-                decision_text(self._decisions[config.trace_id]) if config.trace_id in self._decisions else "",
+                self._suggestion_text(config.trace_id),
             ]
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)

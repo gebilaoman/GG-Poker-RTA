@@ -39,6 +39,7 @@ from engine.bus import (
     WindowView,
     WorkerStatus,
 )
+from executor.vmos_executor import VmosExecutor
 from infra.config import Config
 from screen.proxy import screen_proxy
 from vmos.cloud_api import VmosCloudApiClient
@@ -70,6 +71,22 @@ def config_view(config: WindowConfig) -> ConfigView:
     )
 
 
+def build_executor(config: Config) -> Optional[VmosExecutor]:
+    """[executor] click_enabled = true 且有云手机密钥时才点击。"""
+    if not config.executor.click_enabled:
+        logger.info("[Engine] 自动点击已关闭（[executor] click_enabled = false）")
+        return None
+    cfg = config.vmoscloud
+    if not cfg.access_key or not cfg.secret_key:
+        logger.warning("[Engine] 自动点击已打开，但没有配置 [vmoscloud] access_key / secret_key，不点击")
+        return None
+    client = VmosCloudApiClient(api_host=cfg.api_host, access_key=cfg.access_key, secret_key=cfg.secret_key,
+                                timeout_s=15)
+    logger.info("[Engine] 自动点击已打开：模式为\"自动执行\"的窗口会点击云手机")
+    return VmosExecutor(client, poll_interval_s=config.executor.task_poll_interval_s,
+                        max_polls=config.executor.max_task_polls)
+
+
 class Engine:
     def __init__(
         self,
@@ -92,6 +109,7 @@ class Engine:
             capture_interval_ms=config.capture.interval_ms,
             debug=config.capture.debug,
             decision_provider=PokeraiDecisionProvider(config.pokerai),
+            executor=build_executor(config),
         )
         self._load_pad_mapping = load_pad_mapping or self._load_pad_mapping_from_api
         self._resize_window = resize_window
