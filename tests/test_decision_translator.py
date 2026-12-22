@@ -154,3 +154,21 @@ def test_villain_raise_above_hero_stack_is_capped():
             request(result("CO", history, [player(f, 44.5, 41.5) if f == "CO" else player(f, 100, 100)
                                            for f in SIX]))["preflop_actions"]]
     assert acts[-2] == ("SB", "raise", 44.0, True)
+
+
+def test_two_opponents_entered_uses_6max_pack():
+    # 实测（QQ 在 SB）：CO 开池、BTN 跟注后轮到 SB，40BB 包没有数据，改用 6max
+    history = BLINDS + [act("UTG", "fold", 0, 100, 1.5), act("MP", "fold", 0, 100, 1.5),
+                        act("CO", "raise", 2.5, 97.5, 4.0), act("BTN", "call", 2.5, 97.5, 6.5)]
+    assert request(six_max("SB", history))["preflop_pack"] == "6max"
+
+
+def test_one_opponent_entered_keeps_40bb_pack():
+    history = BLINDS + [act("UTG", "fold", 0, 100, 1.5), act("MP", "fold", 0, 100, 1.5),
+                        act("CO", "raise", 2.5, 97.5, 4.0), act("BTN", "fold", 0, 100, 4.0)]
+    assert request(six_max("SB", history))["preflop_pack"] == "6max_RC_40bb"
+    # hero 开池、一个对手 3bet：只有一个对手入池
+    history = BLINDS + [act("UTG", "raise", 2.5, 97.5, 4.0), act("MP", "raise", 8.0, 92.0, 12.0),
+                        act("CO", "fold", 0, 100, 12.0), act("BTN", "fold", 0, 100, 12.0),
+                        act("SB", "fold", 0, 99.5, 12.0), act("BB", "fold", 0, 99.0, 12.0)]
+    assert request(six_max("UTG", history))["preflop_pack"] == "6max_RC_40bb"

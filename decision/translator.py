@@ -22,6 +22,9 @@ TOLERANCE_BB = 0.05
 UNKNOWN_STACK_BB = 999  # 识别不到筹码时的占位值
 
 PREFLOP_PACK = "6max_RC_40bb"  # 固定 40BB：preflop、flop、turn、river 都用这个
+# 临时：40BB 包在"hero 之前已有 2 个以上对手主动入池"的翻前局面没有数据（所有手牌都返回 100% 弃牌），
+# 这类局面的翻前请求改用 6max 包（100BB）。pokerai 补上数据后删掉
+MULTIWAY_PREFLOP_PACK = "6max"
 
 FIRST_ORBIT = ("UTG", "MP", "CO", "BTN")
 ALLIN_ACTIONS = ("all_in", "legal allin", "illegal allin")
@@ -201,10 +204,11 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
         raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED,
                              f"下一个行动的是 {nxt}，不是 hero {ctx.hero_position}（行动记录不完整）")
 
+    entrants = {a["position"] for a in out if a["action"] in ("raise", "call") and a["position"] != ctx.hero_position}
     return {
         "hole_cards": ctx.hole_cards,
         "positions": {"hero": ctx.hero_position},
-        "preflop_pack": PREFLOP_PACK,
+        "preflop_pack": MULTIWAY_PREFLOP_PACK if len(entrants) >= 2 else PREFLOP_PACK,
         "preflop_actions": _cap_to_hero_stack(out, ctx.max_raise_to_bb),
     }
 
