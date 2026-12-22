@@ -138,9 +138,9 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
                 raise fail(i, a, f"补盲后 check，但当前注额是 {current_bet}")
             item.update(action="call", amount=_round(posted.pop(a.position)))
             total = before
-        elif a.position in posted and a.action == "fold":
-            raise fail(i, a, "补盲后弃牌：补的盲注成了死钱，接口表示不了")
         elif a.action == "fold":
+            # 补盲后弃牌：补的盲注成了死钱，接口表示不了，只按普通弃牌发送（底池少算约 1BB）
+            posted.pop(a.position, None)
             item["action"] = "fold"
             folded.add(a.position)
             total = before
