@@ -9,6 +9,7 @@
 - gg_care：点关闭。
 - deal_card（发牌按钮）：等 2.1 秒再点；关闭模式下不点。
 - straddle（盲抓弹窗）：取消盲抓勾选，开始换桌（capture/table_switch.py）。
+  start_table_switch 为 None 时（换桌关闭）不处理盲抓，这帧照常交给识别。
 
 一帧里有多个区域事件时，按比较结果里的顺序全部处理。
 """
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ NegotiationFn = Callable[[], Tuple[bool, bool]]
 
 async def handle_region_events(details: Mapping[str, Any], state: Any, tap: TapFn,
                                negotiation_buttons: NegotiationFn,
-                               start_table_switch: Callable[[], Awaitable[None]],
+                               start_table_switch: Optional[Callable[[], Awaitable[None]]],
                                sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> bool:
     """处理区域事件。返回 True 表示这帧有区域事件，不交给识别处理。
 
@@ -98,7 +99,7 @@ async def handle_region_events(details: Mapping[str, Any], state: Any, tap: TapF
                 logger.info(f"[{tid}] 检测到发牌按钮，点发牌")
                 await tap(["deal_card"], "发牌")
 
-        elif region_type == STRADDLE:
+        elif region_type == STRADDLE and start_table_switch is not None:
             handled = True
             try:
                 await start_table_switch()

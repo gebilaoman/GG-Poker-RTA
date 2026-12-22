@@ -62,6 +62,7 @@ class CaptureService:
         decision_provider: Optional[DecisionProvider] = None,
         executor: Optional[VmosExecutor] = None,
         table_switch_factory: Optional[Callable[..., TableSwitchTask]] = None,
+        table_switch_enabled: bool = False,
     ):
         self.capture_states: Dict[str, CaptureState] = {}  # 使用 trace_id 作为键
         self.setting_service = setting_service or SettingService()
@@ -74,6 +75,8 @@ class CaptureService:
         # 为 None 时不点击（config.toml [executor] click_enabled = false）
         self._executor = executor
         self._table_switch_factory = table_switch_factory or TableSwitchTask
+        # 盲抓弹窗触发换桌。默认关闭：换桌坐标和当前 GG 界面不符，还没验证
+        self.table_switch_enabled = table_switch_enabled
         self.capture_interval_ms = capture_interval_ms
         # config.toml [capture] debug：打开后所有窗口都按调试模式捕获
         self.debug = debug
@@ -736,7 +739,7 @@ class CaptureService:
                                     comparison_details, state,
                                     lambda names, label: self._tap(state, names, label),
                                     lambda: self._recognizer.negotiation_buttons(screenshot),
-                                    lambda: self._start_table_switch(state)):
+                                    (lambda: self._start_table_switch(state)) if self.table_switch_enabled else None):
                                 should_send = False
                         else:
                             should_send = comparison_result

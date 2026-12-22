@@ -66,3 +66,12 @@ def test_straddle_starts_table_switch():
     switches = []
     handled, taps, _, _ = run({"straddle": 1}, switches=switches)
     assert handled and taps == [] and switches == [1]
+
+
+def test_straddle_not_handled_when_switch_disabled():
+    state = SimpleNamespace(trace_id="t1", is_closing_mode=False, is_capturing=True)
+
+    async def tap(names, label):
+        return True
+
+    assert asyncio.run(handle_region_events({"straddle": 1}, state, tap, lambda: (False, False), None)) is False

@@ -399,7 +399,7 @@ def test_straddle_cancels_and_starts_table_switch(data_dir, wm):
 
     service = CaptureService(setting_service=SettingService(), screen=screen, emit=lambda m: None,
                              recognizer=recognizer, capture_interval_ms=10, executor=executor,
-                             table_switch_factory=factory)
+                             table_switch_factory=factory, table_switch_enabled=True)
     service.set_vmos_mapping({"GVvmos_001": "1700000000000_abc123"})
 
     async def run():
@@ -414,3 +414,23 @@ def test_straddle_cancels_and_starts_table_switch(data_dir, wm):
     assert executor.clicks[0] == (657, 1001)  # 先取消盲抓勾选
     assert tasks[0].frames == 3  # 任务占用的帧不比较、不识别
     assert len(recognizer.processed) == 1
+
+
+def test_straddle_is_ignored_when_table_switch_disabled(data_dir, wm):
+    screen = FakeScreen([window_data("GVvmos_001", 10, 110)])
+    recognizer, executor = StraddleRecognizer(), ClientExecutor()
+    service = CaptureService(setting_service=SettingService(), screen=screen, emit=lambda m: None,
+                             recognizer=recognizer, capture_interval_ms=10, executor=executor)
+    service.set_vmos_mapping({"GVvmos_001": "1700000000000_abc123"})
+
+    async def run():
+        await service.start_capture("GVvmos_001", trace_id="t1", window_info=WINDOW)
+        state = service.get_capture_state("t1")
+        await _run_until(service, "t1", lambda: state.comparison_count >= 2)
+        screen.color = (200, 0, 0)  # 弹出盲抓
+        await _run_until(service, "t1", lambda: len(recognizer.processed) >= 2)
+        await service.stop_capture("t1")
+        return state.active_frame_task
+
+    assert asyncio.run(run()) is None
+    assert executor.clicks == [] and executor.taps == []  # 不点取消盲抓，不换桌；这帧照常交给识别
