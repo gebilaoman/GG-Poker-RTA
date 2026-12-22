@@ -205,5 +205,37 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
         "hole_cards": ctx.hole_cards,
         "positions": {"hero": ctx.hero_position},
         "preflop_pack": PREFLOP_PACK,
-        "preflop_actions": out,
+        "preflop_actions": _cap_to_hero_stack(out, ctx.max_raise_to_bb),
     }
+
+
+def _cap_to_hero_stack(out: List[Dict[str, Any]], cap: Optional[float]) -> List[Dict[str, Any]]:
+    """对手投入超过 hero 能跟到的总额时，按 hero 的有效筹码截断（超出的部分 hero 跟不到）。
+
+    截断后的加注算作全下；截断后不再大于当前注额的加注改成跟注。
+    """
+    if cap is None:
+        return out
+    totals: Dict[str, float] = {}
+    current = 0.0
+    result = []
+    for item in out:
+        item = dict(item)
+        if item["action"] in ("raise", "call"):
+            before = totals.get(item["position"], 0.0)
+            total = before + item["amount"]
+            if total > cap + 1e-9:
+                total = cap
+                if item["action"] == "raise":
+                    item["allin"] = True
+            if item["action"] == "raise" and total <= current + 1e-9:
+                item["action"] = "call"
+                item.pop("allin", None)
+            item["amount"] = _round(total - before)
+            totals[item["position"]] = total
+            current = max(current, total)
+        elif item["action"] in ("small blind", "big blind"):
+            totals[item["position"]] = item["amount"]
+            current = max(current, item["amount"])
+        result.append(item)
+    return result

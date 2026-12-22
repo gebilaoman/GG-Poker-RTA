@@ -3,7 +3,7 @@ import pytest
 from decision.context import context_from_result
 from decision.fallback import FallbackReason
 from decision.translator import TranslateError, preflop_request
-from decision_samples import BLINDS, act, player, result, six_max
+from decision_samples import BLINDS, SIX, act, player, result, six_max
 
 
 def request(r, **kw):
@@ -143,3 +143,14 @@ def test_hero_posted_blind_is_not_sent():
     history = BLINDS + [act("UTG", "blind", 1.0, 99.0, 2.5)]
     acts = [(a["position"], a["action"], a.get("amount")) for a in request(six_max("UTG", history))["preflop_actions"]]
     assert acts == [("SB", "small blind", 0.5), ("BB", "big blind", 1.0)]
+
+
+def test_villain_raise_above_hero_stack_is_capped():
+    # 实测：hero CO 只有 41.5BB，SB 全下 100BB → 按 hero 能跟到的 44.5 截断
+    history = BLINDS + [act("UTG", "fold", 0, 100, 1.5), act("MP", "fold", 0, 100, 1.5),
+                        act("CO", "raise", 3.0, 41.5, 4.5), act("BTN", "raise", 9.0, 91.0, 13.5),
+                        act("SB", "raise", 100.0, 0.0, 113.0), act("BB", "fold", 0, 99.0, 113.0)]
+    acts = [(a["position"], a["action"], a.get("amount"), a.get("allin")) for a in
+            request(result("CO", history, [player(f, 44.5, 41.5) if f == "CO" else player(f, 100, 100)
+                                           for f in SIX]))["preflop_actions"]]
+    assert acts[-2] == ("SB", "raise", 44.0, True)
