@@ -99,3 +99,37 @@ def test_straddle_heads_up_and_cards():
     assert reason(result("SB", BLINDS[:1], players)) == FallbackReason.HEADS_UP_TABLE
     assert reason(six_max("UTG", BLINDS, hands=("Qc",))) == FallbackReason.NO_HERO_CARDS
     assert reason(six_max("UTG", BLINDS, street="flop")) == FallbackReason.UNSUPPORTED_STREET
+
+
+# ---------- 新入座玩家补盲 ----------
+
+
+def test_posted_blind_then_check_is_a_limp():
+    # 实测：UTG 补大盲，轮到他时 check
+    history = BLINDS + [act("UTG", "blind", 1.0, 99.0, 2.5), act("UTG", "check", 0, 99.0, 2.5)]
+    req = request(six_max("MP", history))
+    assert req["preflop_actions"] == [
+        {"position": "SB", "action": "small blind", "amount": 0.5},
+        {"position": "BB", "action": "big blind", "amount": 1.0},
+        {"position": "UTG", "action": "call", "amount": 1.0},
+    ]
+
+
+def test_posted_blind_then_call_adds_post():
+    # CO 补大盲；UTG 加注到 3；MP 弃牌；CO 跟注（新投入 2）→ 接口里 CO call 3
+    history = BLINDS + [act("CO", "blind", 1.0, 99.0, 2.5), act("UTG", "raise", 3.0, 97.0, 5.5),
+                        act("MP", "fold", 0, 100, 5.5), act("CO", "call", 2.0, 97.0, 7.5)]
+    acts = [(a["position"], a["action"], a.get("amount")) for a in request(six_max("BTN", history))["preflop_actions"]]
+    assert acts == [("SB", "small blind", 0.5), ("BB", "big blind", 1.0), ("UTG", "raise", 3.0),
+                    ("MP", "fold", None), ("CO", "call", 3.0)]
+
+
+def test_posted_blind_then_raise_keeps_total():
+    history = BLINDS + [act("UTG", "blind", 1.0, 99.0, 2.5), act("UTG", "raise", 3.0, 97.0, 4.5)]
+    acts = [(a["position"], a["action"], a.get("amount")) for a in request(six_max("MP", history))["preflop_actions"]]
+    assert acts[-1] == ("UTG", "raise", 3.0)
+
+
+def test_posted_blind_then_fold_is_not_supported():
+    history = BLINDS + [act("UTG", "blind", 1.0, 99.0, 2.5), act("UTG", "fold", 0, 99.0, 2.5)]
+    assert reason(six_max("MP", history)) == FallbackReason.LOCAL_VALIDATION_FAILED

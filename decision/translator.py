@@ -112,6 +112,9 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
     pot = 0.0
     folded: set = set()
     allin: set = set()
+    # 新入座玩家补的大盲：算进底池和他的投入，但不发给接口；
+    # 他第一次主动行动时，补的盲注并入这次行动的金额（效果和平跟一样）
+    posted: Dict[str, float] = {}
     out: List[Dict[str, Any]] = []
 
     for i, a in enumerate(records):
@@ -124,6 +127,19 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
                 raise fail(i, a, f"盲注应为 {want}")
             item.update(action="small blind" if i == 0 else "big blind", amount=want)
             total = want
+        elif a.action == "blind":
+            if a.position in posted or before > 0 or not _close(a.amount, 1.0):
+                raise fail(i, a, "补盲只支持没有投入过的玩家补 1BB")
+            total = before + a.amount
+            posted[a.position] = a.amount
+            item = {}
+        elif a.position in posted and a.action == "check":
+            if not _close(before, current_bet):
+                raise fail(i, a, f"补盲后 check，但当前注额是 {current_bet}")
+            item.update(action="call", amount=_round(posted.pop(a.position)))
+            total = before
+        elif a.position in posted and a.action == "fold":
+            raise fail(i, a, "补盲后弃牌：补的盲注成了死钱，接口表示不了")
         elif a.action == "fold":
             item["action"] = "fold"
             folded.add(a.position)
@@ -146,7 +162,7 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
                 if not is_allin and not _close(total, current_bet):
                     raise fail(i, a, f"跟注后 {total} 不等于当前注额 {current_bet}")
                 item["action"] = "call"
-            item["amount"] = _round(total - before)
+            item["amount"] = _round(total - before + posted.pop(a.position, 0.0))
         else:
             raise fail(i, a, "未知行动")
 
@@ -167,8 +183,11 @@ def preflop_request(ctx: DecisionContext) -> Dict[str, Any]:
                 last_raise_size = max(last_raise_size, total - current_bet)
             current_bet = total
         committed[a.position] = total
-        out.append(item)
+        if item:
+            out.append(item)
 
+    if posted:
+        raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED, f"{'、'.join(posted)} 补盲后还没有行动")
     if all(p in folded for p in POSITIONS if p != ctx.hero_position):
         raise TranslateError(FallbackReason.LOCAL_VALIDATION_FAILED, "其他人都已弃牌")
     # 行动记录要完整：下一个行动的人是 hero
