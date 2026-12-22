@@ -39,7 +39,7 @@ def inside(rect, x, y):
 
 
 def test_single_button_click_inside_rect():
-    for kind in (FOLD, CHECK_CALL, ALL_IN):
+    for kind in (FOLD, CHECK_CALL):
         client = FakeClient()
         r = make(client).execute(PAD, ClickPlan(kind))
         assert r.ok and r.task_ids == (11,)
@@ -55,6 +55,14 @@ def test_raise_taps_entry_digits_confirm():
     rects = [ACTION_RECTS["raise_entry"], KEYBOARD_RECTS["1"], KEYBOARD_RECTS["2"], ACTION_RECTS["raise_confirm"]]
     assert len(downs) == 4 and all(inside(r, *p) for r, p in zip(rects, downs))
     assert len(positions) == 8 and positions[-1]["nextPositionWaitTime"] == 0
+
+
+def test_allin_uses_keyboard():
+    client = FakeClient()
+    assert make(client).execute(PAD, ClickPlan(ALL_IN, "60")).ok
+    downs = [(p["x"], p["y"]) for p in client.calls[0][2] if p["actionType"] == 0]
+    rects = [ACTION_RECTS["raise_entry"], KEYBOARD_RECTS["6"], KEYBOARD_RECTS["0"], ACTION_RECTS["raise_confirm"]]
+    assert client.calls[0][0] == "touch" and all(inside(r, *p) for r, p in zip(rects, downs))
 
 
 def test_waits_until_task_done():

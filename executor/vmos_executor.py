@@ -1,7 +1,7 @@
 """用云手机 OpenAPI 点击按钮。
 
 - 单个按钮：simulateClick。
-- 加注：simulateTouch，依次点金额输入框、键盘上的每一位数字、确认按钮。
+- 加注、全下：simulateTouch，依次点金额输入框、键盘上的每一位数字、确认按钮。
 - 提交后用 padTaskDetail 查询任务，状态 3 表示云手机已经执行完点击。
   这只说明点击已经执行，不说明牌局已经前进；牌局是否前进由截图循环判断。
 """
@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from executor.buttons import SCREEN_HEIGHT, SCREEN_WIDTH, action_point, keyboard_points
-from executor.plan import RAISE, ClickPlan
+from executor.plan import ALL_IN, RAISE, ClickPlan
 from vmos.cloud_api import VmosCloudApiClient
 
 logger = logging.getLogger(__name__)
@@ -116,7 +116,7 @@ class VmosExecutor:
         return self._wait(task_ids)
 
     def _submit(self, pad_code: str, plan: ClickPlan) -> Dict[str, Any]:
-        if plan.kind == RAISE:
+        if plan.kind in (RAISE, ALL_IN):
             return self._client.simulate_touch([pad_code], positions=tap_positions(raise_points(plan.amount_text, self._rng)),
                                                width=SCREEN_WIDTH, height=SCREEN_HEIGHT, point_count=1)
         x, y = action_point(plan.kind, self._rng)

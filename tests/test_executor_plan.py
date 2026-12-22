@@ -21,10 +21,17 @@ def test_raise_amount_rounds_up():
     assert plan_click(Decision("bet", 5.61), ctx()) == ClickPlan(RAISE, "6")
 
 
-def test_allin_cases():
-    assert plan_click(Decision("raise", 100.0, allin=True), ctx()) == ClickPlan(ALL_IN)
-    assert plan_click(Decision("raise", 39.2), ctx(stack=40.0)) == ClickPlan(ALL_IN)  # 取整后到 40，等于全部筹码
-    assert plan_click(Decision("raise", None), ctx()) == ClickPlan(ALL_IN)
+def test_allin_types_full_stack():
+    assert plan_click(Decision("raise", 100.0, allin=True), ctx()) == ClickPlan(ALL_IN, "100")
+    assert plan_click(Decision("raise", 39.2), ctx(stack=40.0)) == ClickPlan(ALL_IN, "40")  # 取整后等于全部筹码
+    assert plan_click(Decision("raise", None), ctx(stack=97.5)) == ClickPlan(ALL_IN, "98")
+
+
+def test_allin_without_stack_is_not_clicked():
+    import pytest
+
+    with pytest.raises(ValueError):
+        plan_click(Decision("raise", 9.0, allin=True), ctx(stack=999.0))
 
 
 def test_raise_button_unavailable_becomes_check_call():

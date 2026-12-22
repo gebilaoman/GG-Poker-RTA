@@ -17,7 +17,6 @@ Point = Tuple[int, int]
 ACTION_RECTS: Dict[str, Rect] = {
     "fold": (100, 1204, 125, 45),
     "check_call": (300, 1204, 125, 45),
-    "all_in": (500, 1020, 125, 45),
     "raise_entry": (298, 1069, 38, 38),    # 打开金额键盘
     "raise_confirm": (585, 1065, 60, 160),
 }
