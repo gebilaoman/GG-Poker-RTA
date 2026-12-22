@@ -62,8 +62,6 @@ def test_3bet_4bet_and_limp_spots():
     (BLINDS + [act("UTG", "raise", 3.0, 97.0, 4.5)] + FOLDS("MP", "CO") + [act("BTN", "call", 3.0, 97.0, 7.5),
                                                                          act("SB", "call", 2.5, 97.0, 10.0)]
      + FOLDS("BB"), FallbackReason.MULTIWAY),
-    (BLINDS + [act("UTG", "call", 1.0, 99.0, 2.5)] + FOLDS("MP", "CO") + [act("BTN", "raise", 4.0, 96.0, 6.5)]
-     + FOLDS("SB", "BB") + [act("UTG", "call", 3.0, 96.0, 9.5)], FallbackReason.UNSUPPORTED_POT_TYPE),
 ])
 def test_unsupported_spots(pre, reason):
     hero = "BTN"
@@ -174,3 +172,11 @@ def test_tree_404_is_cached_per_hand():
     assert p.decide(ctx).fallback_reason == "CACHE_MISS"
     assert p.decide(ctx).fallback_reason == "CACHE_MISS"
     assert MissClient.calls == 1
+
+
+def test_iso_raise_over_limper_is_srp():
+    pre = BLINDS + [act("UTG", "call", 1.0, 99.0, 2.5)] + FOLDS("MP", "CO") + [act("BTN", "raise", 4.0, 96.0, 6.5)] \
+        + FOLDS("SB", "BB") + [act("UTG", "call", 3.0, 96.0, 9.5)]
+    spot = classify_spot(flop_ctx("BTN", pre=pre))
+    assert (spot.pot_type, spot.positions) == ("SRP", {"hero": "BTN", "raiser": "BTN", "caller": "UTG"})
+    assert street_start_pot(flop_ctx("BTN", pre=pre)) == 9.5

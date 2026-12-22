@@ -77,11 +77,9 @@ def classify_spot(ctx: DecisionContext) -> PostflopSpot:
         limper = villain if hero == "BB" else hero
         return PostflopSpot("LIMP", {"hero": hero, "limper": limper}, hero, villain, hero_is_oop)
 
+    # 有人平跟后再加注（加注孤立平跟者）也按加注次数归类：平跟的钱只是让底池多了约 1BB，
+    # 翻后按底池比例匹配下注尺寸，影响很小
     first = raisers[0]
-    limped = any(a.street == "preflop" and a.action == "call" and a.position != first
-                 for a in ctx.actions[:_first_raise_index(ctx.actions)])
-    if limped:
-        raise TranslateError(FallbackReason.UNSUPPORTED_POT_TYPE, "有人平跟后再加注")
 
     if len(raisers) == 1:
         if first not in pair:
@@ -99,16 +97,6 @@ def classify_spot(ctx: DecisionContext) -> PostflopSpot:
         return PostflopSpot("4BET", {"hero": hero, "raiser": first, "three_bettor": raisers[1]},
                             hero, villain, hero_is_oop)
     raise TranslateError(FallbackReason.UNSUPPORTED_POT_TYPE, f"preflop 加注 {len(raisers)} 次")
-
-
-def _first_raise_index(actions: Sequence[ActionRecord]) -> int:
-    committed: Dict[str, float] = {}
-    for i, a in enumerate(actions):
-        total = commit_total(a, committed.get(a.position, 0.0))
-        committed[a.position] = total
-        if a.street == "preflop" and a.action in AGGRESSIVE and total > 1.0 + 1e-9:
-            return i
-    return len(actions)
 
 
 def street_start_pot(ctx: DecisionContext, street: Optional[str] = None) -> float:
