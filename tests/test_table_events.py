@@ -6,9 +6,13 @@ from types import SimpleNamespace
 from capture.table_events import handle_region_events
 
 
-def run(details, closing=False, negotiation=(False, False)):
+def run(details, closing=False, negotiation=(False, False), switches=None):
     state = SimpleNamespace(trace_id="t1", is_closing_mode=closing, is_capturing=True)
     taps, sleeps = [], []
+    switches = [] if switches is None else switches
+
+    async def start_table_switch():
+        switches.append(1)
 
     async def tap(names, label):
         taps.append(tuple(names))
@@ -17,7 +21,7 @@ def run(details, closing=False, negotiation=(False, False)):
     async def sleep(s):
         sleeps.append(s)
 
-    handled = asyncio.run(handle_region_events(details, state, tap, lambda: negotiation, sleep))
+    handled = asyncio.run(handle_region_events(details, state, tap, lambda: negotiation, start_table_switch, sleep))
     return handled, taps, sleeps, state
 
 
@@ -56,3 +60,9 @@ def test_other_popups():
 def test_several_events_in_one_frame_all_handled():
     handled, taps, _, _ = run({"emoji": 1, "pot": 1, "i_back": 1})
     assert handled and taps == [("boxing_entry", "boxing_confirm"), ("i_back",)]
+
+
+def test_straddle_starts_table_switch():
+    switches = []
+    handled, taps, _, _ = run({"straddle": 1}, switches=switches)
+    assert handled and taps == [] and switches == [1]

@@ -47,6 +47,8 @@ class CaptureState:
 
         # 识别用的 game 对象，在 start_capture 时创建
         self.game = None
+        # 帧驱动任务（换桌）：每帧先交给它处理
+        self.active_frame_task = None
 
         # 决策：同一个决策点（牌局、街、行动条数）只请求一次
         self.last_decision_key = None

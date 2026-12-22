@@ -8,6 +8,7 @@
 - insurance（保险）：点拒绝。
 - gg_care：点关闭。
 - deal_card（发牌按钮）：等 2.1 秒再点；关闭模式下不点。
+- straddle（盲抓弹窗）：取消盲抓勾选，开始换桌（capture/table_switch.py）。
 
 一帧里有多个区域事件时，按比较结果里的顺序全部处理。
 """
@@ -26,6 +27,7 @@ NEGOCIATION = "negociation"
 INSURANCE = "insurance"
 GG_CARE = "gg_care"
 DEAL_CARD = "deal_card"
+STRADDLE = "straddle"
 
 DEAL_CARD_DELAY_S = 2.1
 
@@ -35,11 +37,13 @@ NegotiationFn = Callable[[], Tuple[bool, bool]]
 
 async def handle_region_events(details: Mapping[str, Any], state: Any, tap: TapFn,
                                negotiation_buttons: NegotiationFn,
+                               start_table_switch: Callable[[], Awaitable[None]],
                                sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> bool:
     """处理区域事件。返回 True 表示这帧有区域事件，不交给识别处理。
 
     tap(按钮名列表, 日志标签)：依次点击按钮，返回是否成功。
     negotiation_buttons()：返回 (有"是"按钮, 有选择按钮)。
+    start_table_switch()：取消盲抓勾选并挂上换桌任务（已经在换桌时什么都不做）。
     """
     tid = getattr(state, "trace_id", "")
     handled = False
@@ -93,4 +97,11 @@ async def handle_region_events(details: Mapping[str, Any], state: Any, tap: TapF
                 await sleep(DEAL_CARD_DELAY_S)
                 logger.info(f"[{tid}] 检测到发牌按钮，点发牌")
                 await tap(["deal_card"], "发牌")
+
+        elif region_type == STRADDLE:
+            handled = True
+            try:
+                await start_table_switch()
+            except Exception as e:
+                logger.error(f"[{tid}] 处理盲抓出错: {e}")
     return handled

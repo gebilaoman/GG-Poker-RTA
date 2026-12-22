@@ -100,6 +100,10 @@ class VmosExecutor:
         self._sleep = sleep
         self._rng = rng
 
+    @property
+    def client(self) -> VmosCloudApiClient:
+        return self._client
+
     def execute(self, pad_code: str, plan: ClickPlan) -> ClickResult:
         """不抛异常；失败原因写在 ClickResult.detail。"""
         return self._run(lambda: self._submit(pad_code, plan), plan)

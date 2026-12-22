@@ -360,3 +360,57 @@ def test_i_back_popup_is_clicked_and_not_processed(data_dir, wm, monkeypatch):
     asyncio.run(run())
     assert executor.taps[0] == ("1700000000000_abc123", ("i_back",))
     assert len(recognizer.processed) == 1  # 只有首帧交给识别
+
+
+class StraddleRecognizer(RecordingRecognizer):
+    def compare(self, last_image, image, trace_id):
+        changed, _ = super().compare(last_image, image, trace_id)
+        return changed, ({"straddle": object()} if changed else {})
+
+
+class ClientExecutor(TapExecutor):
+    def __init__(self):
+        super().__init__()
+        self.clicks = []
+        self.client = self
+
+    def simulate_click(self, pads, x, y, w, h, retry):
+        self.clicks.append((x, y))
+
+
+class FakeSwitchTask:
+    def __init__(self, trace_id, pad_code, client):
+        self.state, self.frames, self.finish_time = "CLICK_PAUSE", 0, None
+
+    async def process_frame(self, img):
+        self.frames += 1
+        if self.frames >= 3:
+            self.state = "FAILED"
+        return True
+
+
+def test_straddle_cancels_and_starts_table_switch(data_dir, wm):
+    screen = FakeScreen([window_data("GVvmos_001", 10, 110)])
+    recognizer, executor, tasks = StraddleRecognizer(), ClientExecutor(), []
+
+    def factory(*args):
+        tasks.append(FakeSwitchTask(*args))
+        return tasks[-1]
+
+    service = CaptureService(setting_service=SettingService(), screen=screen, emit=lambda m: None,
+                             recognizer=recognizer, capture_interval_ms=10, executor=executor,
+                             table_switch_factory=factory)
+    service.set_vmos_mapping({"GVvmos_001": "1700000000000_abc123"})
+
+    async def run():
+        await service.start_capture("GVvmos_001", trace_id="t1", window_info=WINDOW)
+        state = service.get_capture_state("t1")
+        await _run_until(service, "t1", lambda: state.comparison_count >= 2)
+        screen.color = (200, 0, 0)  # 弹出盲抓
+        await _run_until(service, "t1", lambda: tasks and tasks[0].state == "FAILED" and state.active_frame_task is None)
+        await service.stop_capture("t1")
+
+    asyncio.run(run())
+    assert executor.clicks[0] == (657, 1001)  # 先取消盲抓勾选
+    assert tasks[0].frames == 3  # 任务占用的帧不比较、不识别
+    assert len(recognizer.processed) == 1

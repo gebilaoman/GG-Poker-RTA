@@ -22,6 +22,7 @@ from capture.capture_state import CaptureState
 from capture.models import WindowInfo
 from capture.setting_service import SettingService
 from capture.table_events import handle_region_events
+from capture.table_switch import TableSwitchTask
 from capture.window_config_filter import split_configs_by_live_window_titles
 from decision.context import Decision, DecisionContext, context_from_result
 from decision.provider import DecisionProvider
@@ -60,6 +61,7 @@ class CaptureService:
         debug: bool = False,
         decision_provider: Optional[DecisionProvider] = None,
         executor: Optional[VmosExecutor] = None,
+        table_switch_factory: Optional[Callable[..., TableSwitchTask]] = None,
     ):
         self.capture_states: Dict[str, CaptureState] = {}  # 使用 trace_id 作为键
         self.setting_service = setting_service or SettingService()
@@ -71,6 +73,7 @@ class CaptureService:
         self._decision_provider = decision_provider
         # 为 None 时不点击（config.toml [executor] click_enabled = false）
         self._executor = executor
+        self._table_switch_factory = table_switch_factory or TableSwitchTask
         self.capture_interval_ms = capture_interval_ms
         # config.toml [capture] debug：打开后所有窗口都按调试模式捕获
         self.debug = debug
@@ -677,6 +680,37 @@ class CaptureService:
                     logger.debug(f"[Capture] 将图片从 RGBA 转换为 RGB 模式")
                     screenshot = screenshot.convert('RGB')
 
+                # ====== 帧驱动任务（换桌）======
+                suppress_gto = False
+                if state.active_frame_task:
+                    try:
+                        suppress_gto = await state.active_frame_task.process_frame(screenshot)
+                        if state.active_frame_task.state == "FAILED":
+                            logger.info(f"[{trace_id}] 帧驱动任务({state.active_frame_task.__class__.__name__})失败，立即清除任务状态以允许重试")
+                            state.active_frame_task = None
+                        elif state.active_frame_task.state == "FINISHED":
+                            # 只有成功完成后，才增加1分钟冷却
+                            finish_time = getattr(state.active_frame_task, "finish_time", None)
+                            if finish_time:
+                                elapsed = time.time() - finish_time
+                                if elapsed > 60:
+                                    logger.info(f"[{trace_id}] 帧驱动任务({state.active_frame_task.__class__.__name__})成功后冷却结束，清除任务状态")
+                                    state.active_frame_task = None
+                            else:
+                                state.active_frame_task = None
+                    except Exception as e:
+                        logger.error(f"[{trace_id}] 执行帧驱动任务出错: {e}")
+                        state.active_frame_task = None
+
+                if suppress_gto:
+                    # 任务占用这帧（正在点菜单等），跳过比较和识别
+                    if state.debug:
+                        await self._save_debug_image(screenshot, window_title, is_should_send=False,
+                                                     original_filename=current_filename or "", trace_window_alias=state.trace_window_alias or "")
+                    await asyncio.sleep(self.capture_interval_ms / 1000)
+                    continue
+                # ============================
+
                 # 检查变化
                 should_send = False
                 comparison_start_time = time.time()
@@ -701,7 +735,8 @@ class CaptureService:
                             if comparison_details and await handle_region_events(
                                     comparison_details, state,
                                     lambda names, label: self._tap(state, names, label),
-                                    lambda: self._recognizer.negotiation_buttons(screenshot)):
+                                    lambda: self._recognizer.negotiation_buttons(screenshot),
+                                    lambda: self._start_table_switch(state)):
                                 should_send = False
                         else:
                             should_send = comparison_result
@@ -951,6 +986,24 @@ class CaptureService:
         if result.ok:
             await asyncio.sleep(TAP_SETTLE_S)
         return result.ok
+
+    async def _start_table_switch(self, state: CaptureState) -> None:
+        """盲抓弹窗：先取消盲抓勾选，再挂上换桌任务。已经在换桌时不重复挂。"""
+        if isinstance(state.active_frame_task, TableSwitchTask):
+            logger.debug(f"[{state.trace_id}] 已经在换桌流程中，忽略停留屏幕的盲抓弹窗。")
+            return
+        if self._executor is None or not state.pad_code:
+            logger.info(f"[{state.trace_id}] 盲抓弹窗：点击未开启或没有 padCode，不换桌")
+            return
+        client = self._executor.client
+        try:
+            await asyncio.to_thread(client.simulate_click, [state.pad_code], 657, 1001, 720, 1280, True)
+            logger.info(f"[{state.trace_id}] 已点击取消盲抓选择 (657, 1001)")
+        except Exception as e:
+            logger.error(f"[{state.trace_id}] 取消盲抓选择点击失败: {e}")
+        state.active_frame_task = self._table_switch_factory(state.trace_id, state.pad_code, client)
+        live_logger.info(f"[{state.trace_window_alias or state.trace_id}] 盲抓弹窗：开始换桌")
+        logger.info(f"[{state.trace_id}] 切换牌桌任务已挂载到当前帧")
 
     # ---------- 界面消息 ----------
 
