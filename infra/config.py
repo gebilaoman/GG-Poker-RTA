@@ -44,6 +44,13 @@ class AlertConfig:
 
 
 @dataclass(frozen=True)
+class ExecutorConfig:
+    click_enabled: bool = False
+    task_poll_interval_s: float = 1.0
+    max_task_polls: int = 10
+
+
+@dataclass(frozen=True)
 class AppConfig:
     default_mode: str = "SUGGEST"
     show_log: bool = False
@@ -55,6 +62,7 @@ class Config:
     pokerai: PokeraiConfig = field(default_factory=PokeraiConfig)
     capture: CaptureConfig = field(default_factory=CaptureConfig)
     alert: AlertConfig = field(default_factory=AlertConfig)
+    executor: ExecutorConfig = field(default_factory=ExecutorConfig)
     app: AppConfig = field(default_factory=AppConfig)
 
 
@@ -86,6 +94,7 @@ def parse_config(text: str) -> Config:
         pokerai=_build(PokeraiConfig, data.get("pokerai"), "pokerai"),
         capture=_build(CaptureConfig, data.get("capture"), "capture"),
         alert=_build(AlertConfig, data.get("alert"), "alert"),
+        executor=_build(ExecutorConfig, data.get("executor"), "executor"),
         app=app,
     )
 

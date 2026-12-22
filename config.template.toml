@@ -20,6 +20,15 @@ decision_timeout_s = 4
 # turn、river 单次决策的总时间（秒）。持久缓存每个请求约 1.5–3.5 秒，一次决策要连续请求 3–5 次。
 postflop_timeout_s = 12
 
+# 自动点击（AUTO 模式）。
+# click_enabled = true 时，模式为"自动执行"的窗口会按决策点击云手机上的按钮。
+# false 时只显示建议，不点击。
+[executor]
+click_enabled = false
+# 点击提交后查询云手机任务状态的间隔（秒）和最多查询次数。
+task_poll_interval_s = 1
+max_task_polls = 10
+
 [capture]
 interval_ms = 100
 # 查找窗口时用的标题关键字：标题包含它的窗口都会找到（忽略大小写）。

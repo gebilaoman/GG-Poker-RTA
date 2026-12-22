@@ -45,3 +45,9 @@ def test_switches_default_off():
     assert config.app.show_log is False
     assert config.capture.debug is False
     assert parse_config("[app]\nshow_log = true\n").app.show_log is True
+
+
+def test_executor_click_is_off_by_default():
+    assert parse_config("").executor.click_enabled is False
+    cfg = parse_config("[executor]\nclick_enabled = true\nmax_task_polls = 5\n")
+    assert (cfg.executor.click_enabled, cfg.executor.max_task_polls) == (True, 5)
