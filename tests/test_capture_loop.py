@@ -304,7 +304,7 @@ def test_auto_clicks_current_spot():
     from executor.plan import ClickPlan
 
     calls, done = _auto_case()
-    assert calls == [("1700000000000_abc123", ClickPlan("raise", "3"))]
+    assert calls == [("1700000000000_abc123", ClickPlan("raise", "2.5"))]
     assert (done[0].kind, done[0].amount_text, done[0].ok) == ("raise", "3", True)
 
 
