@@ -92,3 +92,29 @@ def test_submit_errors_per_pad():
 def test_invalid_raise_amount_is_reported():
     r = make(FakeClient()).execute(PAD, ClickPlan(RAISE, ""))
     assert not r.ok and "加注金额无效" in r.detail
+
+
+def test_tap_one_button_uses_click():
+    client = FakeClient()
+    r = make(client).tap(PAD, ["i_back"])
+    assert r.ok and r.task_ids == (11,)
+    kind, pads, x, y, w, h = client.calls[0]
+    assert kind == "click" and pads == [PAD] and inside(ACTION_RECTS["i_back"], x, y)
+
+
+def test_tap_two_buttons_uses_touch_in_order():
+    client = FakeClient()
+    assert make(client).tap(PAD, ["boxing_entry", "boxing_confirm"]).ok
+    kind, _, positions, _, _ = client.calls[0]
+    downs = [(p["x"], p["y"]) for p in positions if p["actionType"] == 0]
+    assert kind == "touch" and len(downs) == 2
+    assert inside(ACTION_RECTS["boxing_entry"], *downs[0]) and inside(ACTION_RECTS["boxing_confirm"], *downs[1])
+
+
+def test_tap_submit_error_is_reported():
+    def boom(*a, **k):
+        raise RuntimeError("网络断开")
+    client = FakeClient()
+    client.simulate_click = boom
+    r = make(client).tap(PAD, ["deal_card"])
+    assert not r.ok and "网络断开" in r.detail

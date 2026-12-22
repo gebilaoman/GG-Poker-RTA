@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any, Dict, Tuple
 
 from PIL import Image, ImageChops
 
@@ -30,6 +30,9 @@ class PlaceholderRecognizer:
         if last_image.size != image.size:
             return True, {}
         return ImageChops.difference(last_image, image).getbbox() is not None, {}
+
+    def negotiation_buttons(self, image: Image.Image) -> Tuple[bool, bool]:
+        return False, False
 
     def process(
         self,

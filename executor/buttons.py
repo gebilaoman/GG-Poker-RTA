@@ -20,6 +20,17 @@ ACTION_RECTS: Dict[str, Rect] = {
     "check_call": (300, 1204, 125, 45),
     "raise_entry": (298, 1069, 38, 38),    # 打开金额键盘
     "raise_confirm": (585, 1065, 60, 160),
+    # 牌桌弹窗和按钮
+    "i_back": (420, 795, 150, 55),          # 我回来了
+    "i_back_leave": (150, 795, 150, 55),    # 留座离桌提示里的"离开牌桌"
+    "boxing_entry": (270, 1000, 25, 15),
+    "boxing_confirm": (315, 765, 85, 90),
+    "hero_agree_negotiation": (580, 1125, 80, 35),
+    "hero_negotiation_choice_one_hand": (80, 1160, 80, 45),
+    "hero_negotiation_choice_two_hands": (290, 1160, 80, 45),
+    "gg_care_close": (305, 960, 110, 45),
+    "insurance_reject": (650, 920, 20, 18),
+    "deal_card": (422, 1189, 196, 45),
 }
 
 KEYBOARD_RECTS: Dict[str, Rect] = {

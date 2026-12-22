@@ -317,3 +317,46 @@ def test_changed_spot_or_missing_pad_is_not_clicked():
     for kw in ({"key_changed": True}, {"pad_code": None}):
         calls, done = _auto_case(**kw)
         assert calls == [] and len(done) == 1 and not done[0].ok and done[0].kind == ""
+
+
+# ---------- 牌桌弹窗 ----------
+
+
+class IBackRecognizer(RecordingRecognizer):
+    def compare(self, last_image, image, trace_id):
+        changed, _ = super().compare(last_image, image, trace_id)
+        return changed, ({"i_back": object()} if changed else {})
+
+
+class TapExecutor:
+    def __init__(self):
+        self.taps = []
+
+    def tap(self, pad_code, names):
+        from executor.vmos_executor import ClickResult
+
+        self.taps.append((pad_code, tuple(names)))
+        return ClickResult(True, "已执行", (11,), (3,))
+
+
+def test_i_back_popup_is_clicked_and_not_processed(data_dir, wm, monkeypatch):
+    import capture.capture_service as capture_service_module
+
+    monkeypatch.setattr(capture_service_module, "TAP_SETTLE_S", 0)
+    screen = FakeScreen([window_data("GVvmos_001", 10, 110)])
+    recognizer, executor = IBackRecognizer(), TapExecutor()
+    service = CaptureService(setting_service=SettingService(), screen=screen, emit=lambda m: None,
+                             recognizer=recognizer, capture_interval_ms=10, executor=executor)
+    service.set_vmos_mapping({"GVvmos_001": "1700000000000_abc123"})
+
+    async def run():
+        await service.start_capture("GVvmos_001", trace_id="t1", window_info=WINDOW)
+        state = service.get_capture_state("t1")
+        await _run_until(service, "t1", lambda: state.comparison_count >= 2)
+        screen.color = (200, 0, 0)  # 弹出"我回来了"
+        await _run_until(service, "t1", lambda: executor.taps)
+        await service.stop_capture("t1")
+
+    asyncio.run(run())
+    assert executor.taps[0] == ("1700000000000_abc123", ("i_back",))
+    assert len(recognizer.processed) == 1  # 只有首帧交给识别

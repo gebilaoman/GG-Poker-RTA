@@ -21,6 +21,7 @@ from app import paths
 from capture.capture_state import CaptureState
 from capture.models import WindowInfo
 from capture.setting_service import SettingService
+from capture.table_events import handle_region_events
 from capture.window_config_filter import split_configs_by_live_window_titles
 from decision.context import Decision, DecisionContext, context_from_result
 from decision.provider import DecisionProvider
@@ -38,6 +39,7 @@ logger = logging.getLogger(__name__)
 EmitFn = Callable[[Message], None]
 
 CAPTURE_INTERVAL_MS = 100  # 默认截图间隔（毫秒）
+TAP_SETTLE_S = 3.0  # 点击弹窗按钮成功后，等画面刷新再继续截图
 
 
 def screenshots_dir() -> str:
@@ -695,6 +697,12 @@ class CaptureService:
                         if isinstance(comparison_result, tuple):
                             is_different, comparison_details = comparison_result
                             should_send = is_different
+                            # 弹窗和按钮：点击对应按钮，这帧不交给识别处理
+                            if comparison_details and await handle_region_events(
+                                    comparison_details, state,
+                                    lambda names, label: self._tap(state, names, label),
+                                    lambda: self._recognizer.negotiation_buttons(screenshot)):
+                                should_send = False
                         else:
                             should_send = comparison_result
                             if state.debug and state.perf_logger:
@@ -924,6 +932,25 @@ class CaptureService:
             return
         result = await asyncio.to_thread(self._executor.execute, state.pad_code, plan)
         report(plan.kind, plan.amount_text, result.ok, result.detail)
+
+    async def _tap(self, state: CaptureState, names: List[str], label: str) -> bool:
+        """点击牌桌弹窗和按钮（不看 AUTO / SUGGEST 模式）。成功后等 3 秒，让画面刷新。"""
+        alias = state.trace_window_alias or state.trace_id
+        if self._executor is None:
+            logger.info(f"[{state.trace_id}] {label}：点击未开启，不点击")
+            return False
+        if not state.pad_code:
+            logger.error(f"[{state.trace_id}] {label}：没有 padCode，不点击")
+            return False
+        started = time.monotonic()
+        result = await asyncio.to_thread(self._executor.tap, state.pad_code, names)
+        log = logger.info if result.ok else logger.warning
+        log(f"[{state.trace_id}] 点击 {label} → {result.detail}")
+        live_logger.info(f"[{alias}] 点击 {label} → {'成功' if result.ok else '失败'} "
+                         f"{time.monotonic() - started:.1f}s：{result.detail}")
+        if result.ok:
+            await asyncio.sleep(TAP_SETTLE_S)
+        return result.ok
 
     # ---------- 界面消息 ----------
 

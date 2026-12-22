@@ -8,7 +8,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+import os
+from typing import Any, Dict, Tuple
 
 import cv2
 import numpy as np
@@ -46,6 +47,15 @@ class GGRecognizer:
 
         return compare_images_direct(pil_to_cv2(last_image), pil_to_cv2(image),
                                      return_details=True, trace_id=trace_id)
+
+    def negotiation_buttons(self, image: Image.Image) -> Tuple[bool, bool]:
+        from recognition.context.context import context
+        from recognition.gg.holem.community_cards_util import (
+            has_negotiation_choice_button, has_negotiation_confirm_button)
+
+        suits_and_ranks_dir = os.path.join(context.ggconf.base_resources_dir, 'suits_and_ranks')
+        return (has_negotiation_confirm_button(image, suits_and_ranks_dir),
+                has_negotiation_choice_button(image, suits_and_ranks_dir))
 
     def process(self, game: Any, file_binary: bytes, file_base_name: str, user_name: str,
                 file_ext: str, trace_alias: str | None) -> Dict[str, Any]:

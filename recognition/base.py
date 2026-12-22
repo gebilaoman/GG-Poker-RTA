@@ -26,6 +26,10 @@ class Recognizer(Protocol):
         """
         ...
 
+    def negotiation_buttons(self, image: Image.Image) -> Tuple[bool, bool]:
+        """协商弹窗里有没有"是"确认按钮、有没有发牌次数选择按钮。"""
+        ...
+
     def process(
         self,
         game: Any,

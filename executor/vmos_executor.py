@@ -102,10 +102,24 @@ class VmosExecutor:
 
     def execute(self, pad_code: str, plan: ClickPlan) -> ClickResult:
         """不抛异常；失败原因写在 ClickResult.detail。"""
+        return self._run(lambda: self._submit(pad_code, plan), plan)
+
+    def tap(self, pad_code: str, names: List[str]) -> ClickResult:
+        """依次点击 ACTION_RECTS 里的按钮。一个按钮用 simulateClick，多个用 simulateTouch。不抛异常。"""
+        def submit() -> Dict[str, Any]:
+            points = [action_point(n, self._rng) for n in names]
+            if len(points) == 1:
+                x, y = points[0]
+                return self._client.simulate_click([pad_code], x, y, SCREEN_WIDTH, SCREEN_HEIGHT)
+            return self._client.simulate_touch([pad_code], positions=tap_positions(points),
+                                               width=SCREEN_WIDTH, height=SCREEN_HEIGHT, point_count=1)
+        return self._run(submit, names)
+
+    def _run(self, submit: Callable[[], Dict[str, Any]], what: Any) -> ClickResult:
         try:
-            response = self._submit(pad_code, plan)
+            response = submit()
         except Exception as e:  # 网络错误等
-            logger.exception("[Executor] 提交点击失败 %s", plan)
+            logger.exception("[Executor] 提交点击失败 %s", what)
             return ClickResult(False, f"提交失败: {e}")
         errors = submit_errors(response)
         if errors:
