@@ -16,6 +16,7 @@ Point = Tuple[int, int]
 
 ACTION_RECTS: Dict[str, Rect] = {
     "fold": (100, 1204, 125, 45),
+    "check_fold": (100, 1204, 125, 45),    # 和弃牌是同一个按钮，能过牌时显示"让牌/弃牌"
     "check_call": (300, 1204, 125, 45),
     "raise_entry": (298, 1069, 38, 38),    # 打开金额键盘
     "raise_confirm": (585, 1065, 60, 160),

@@ -2,7 +2,7 @@
 
 from decision.context import Decision, context_from_result
 from decision_samples import BLINDS, act, six_max
-from executor.plan import ALL_IN, CHECK_CALL, FOLD, RAISE, ClickPlan, plan_click
+from executor.plan import ALL_IN, CHECK_CALL, CHECK_FOLD, FOLD, RAISE, ClickPlan, plan_click
 
 
 def ctx(stack=100.0):
@@ -32,6 +32,11 @@ def test_allin_without_stack_is_not_clicked():
 
     with pytest.raises(ValueError):
         plan_click(Decision("raise", 9.0, allin=True), ctx(stack=999.0))
+
+
+def test_fallback_clicks_check_fold():
+    for action in ("check", "fold"):
+        assert plan_click(Decision(action, source="fallback"), ctx()) == ClickPlan(CHECK_FOLD)
 
 
 def test_raise_button_unavailable_becomes_check_call():

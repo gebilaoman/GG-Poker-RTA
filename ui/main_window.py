@@ -79,7 +79,7 @@ def decision_text(m: DecisionMade) -> str:
     return text
 
 
-CLICK_NAMES = {"fold": "弃牌", "check_call": "过牌/跟注", "raise": "加注", "all_in": "全下"}
+CLICK_NAMES = {"fold": "弃牌", "check_fold": "让牌/弃牌", "check_call": "过牌/跟注", "raise": "加注", "all_in": "全下"}
 
 
 def action_text(m: ActionExecuted) -> str:
