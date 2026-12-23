@@ -34,6 +34,12 @@
 
 ---
 
+## 实机演示
+
+https://github.com/user-attachments/assets/d353dd74-61cf-499d-bfd8-38daad34f13b
+
+---
+
 ## 源码与 API 入口
 
 - **客户端 / 引擎代码仓库**：[https://github.com/gebilaoman/gg-poker-engine](https://github.com/gebilaoman/gg-poker-engine)（包含客户端界面、窗口发现与引擎调度实现）

@@ -34,6 +34,12 @@ If you are a developer searching for **GGPoker RTA integration**, **Texas Hold'e
 
 ---
 
+## Live Demo
+
+https://github.com/user-attachments/assets/d353dd74-61cf-499d-bfd8-38daad34f13b
+
+---
+
 ## Source Code & API Access
 
 - **Client / Engine Repository**: [https://github.com/gebilaoman/gg-poker-engine](https://github.com/gebilaoman/gg-poker-engine) (client UI, window discovery, and engine orchestration source code)
